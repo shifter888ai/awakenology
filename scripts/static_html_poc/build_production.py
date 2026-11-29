@@ -67,19 +67,14 @@ def add_production_marker(html, source_path):
 
 
 def production_headers(public_html):
-    """Mark only prebuilt public HTML routes; leave 404 and Editor assets on runtime handling."""
-    paths = set()
-    for source_path in public_html:
-        if source_path == "index.html":
-            paths.update({"/", "/index.html"})
-        else:
-            directory = source_path[:-len("index.html")]
-            paths.update({"/" + directory, "/" + directory + "index.html"})
-    lines = []
-    for path in sorted(paths):
-        lines.extend((path, PRODUCTION_HEADER))
-    return "\n".join(lines) + "\n"
+    """Mark generated public HTML using one bounded wildcard rule.
 
+    The Worker additionally requires text/html and the marker. The public HTML
+    inventory excludes the custom 404 and authenticated Editor files.
+    """
+    if not public_html or "index.html" not in public_html:
+        raise AssertionError("Production headers require the public root HTML route")
+    return "/*\n" + PRODUCTION_HEADER + "\n"
 
 def copy_file(source_root, output_root, relative_path):
     source = source_root / relative_path
@@ -157,10 +152,13 @@ def main():
         if (DIST / path).read_bytes() != (ROOT / path).read_bytes():
             raise AssertionError(f"Production control file changed during build: {path}")
     headers_content = (DIST / "_headers").read_text(encoding="utf-8")
+    if headers_content != production_headers(public_html):
+        raise AssertionError("Production _headers does not match the bounded public HTML marker rule")
+    rule_count = len([line for line in headers_content.splitlines() if line and not line.startswith(" ")])
+    if rule_count > 100:
+        raise AssertionError("Production _headers exceeds Cloudflare's 100-rule limit")
     if "X-Awakenology-Build: production-static-v1" not in headers_content or "X-Robots-Tag" in headers_content:
         raise AssertionError("Production _headers marker is missing or contains an unintended robots policy")
-    if "/404.html" in headers_content or "editor/" in headers_content:
-        raise AssertionError("Production marker must not cover the custom 404 or Editor assets")
 
     failures = []
     for source_path in public_html:
