@@ -24,8 +24,7 @@ PRIVATE_PREFIXES = (
 ASSET_EXTENSIONS = {
     ".css", ".js", ".mjs", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp",
     ".ico", ".eot", ".ttf", ".woff", ".woff2", ".mp4", ".webm", ".mp3",
-    ".wav", ".pdf", ".xlsx", ".csv", ".zip", ".wasm", ".json", ".xml",
-    ".txt", ".webmanifest",
+    ".wav", ".pdf", ".xlsx", ".csv", ".zip", ".wasm",
 }
 REQUIRED_EDITOR_FILES = {
     "editor/index.html",
