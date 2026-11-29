@@ -3,7 +3,7 @@ name: Production static Worker integration and isolated staging
 on:
   pull_request:
     branches:
-      - plan/production-static-html-build
+      - main
     paths:
       - 'worker.js'
       - 'wrangler.production-staging.jsonc'
