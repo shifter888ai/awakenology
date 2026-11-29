@@ -37,6 +37,7 @@ class ProductionStaticBuilderTests(unittest.TestCase):
             "worker.js",
             "editor-worker.js",
             "wrangler.jsonc",
+            "migration-manifest.json",
             "scripts/build.js",
             "tests/fixture.json",
             "Internal/notes.txt",
