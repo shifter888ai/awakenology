@@ -1,0 +1,67 @@
+name: Production static Worker integration and isolated staging
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'worker.js'
+      - 'wrangler.production-staging.jsonc'
+      - 'scripts/static_html_poc/**'
+      - '.github/workflows/production-static-staging.yml'
+  workflow_dispatch:
+    inputs:
+      confirm_staging_deploy:
+        description: "Deploy the integrated build to the isolated workers.dev staging Worker only"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install beautifulsoup4
+      - name: Run builder and Worker integration tests
+        run: python -m unittest discover -s scripts/static_html_poc -p 'test_*.py' -v
+      - name: Build the production-shaped artifact
+        run: python scripts/static_html_poc/build_production.py
+      - name: Verify Worker and isolated staging configuration
+        run: python scripts/static_html_poc/test_worker_integration.py
+      - name: Check Worker JavaScript syntax
+        run: node --check worker.js
+      - name: Validate isolated staging Wrangler bundle without deploying
+        run: npx --yes wrangler@4.159.0 deploy --dry-run --config wrangler.production-staging.jsonc
+
+  deploy-staging:
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm_staging_deploy == true
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install beautifulsoup4
+      - name: Rebuild production-shaped artifact
+        run: python scripts/static_html_poc/build_production.py
+      - name: Deploy to isolated workers.dev staging only
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.159.0'
+          command: deploy --config wrangler.production-staging.jsonc
+      - name: Verify integrated staging routes and security boundaries
+        env:
+          AWAKENOLOGY_STATIC_STAGING_URL: https://awakenology-production-static-staging.shifter888.workers.dev
+        run: python scripts/static_html_poc/check_production_staging.py

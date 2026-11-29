@@ -13,6 +13,12 @@ function jsonResponse(data, status = 200) {
   });
 }
 
+function isVerifiedProductionHtml(response) {
+  const contentType = response.headers.get("content-type") || "";
+  return contentType.toLowerCase().includes("text/html") &&
+    response.headers.get("X-Awakenology-Build") === "production-static-v1";
+}
+
 async function handleContactSubmission(request, env) {
   const allowedHosts = new Set(["awakenology.space","www.awakenology.space","awakenology.org","www.awakenology.org","strengthofconsciousness.org"]);
   const origin = request.headers.get("Origin");
@@ -108,6 +114,9 @@ export default {
       return Response.redirect(new URL("/search/" + url.search, url.origin).toString(), 301);
     }
     const response = await env.ASSETS.fetch(request);
+    // Only prebuilt public HTML receives this exact marker. Returning the original
+    // response avoids a second HTMLRewriter pass and preserves its streamed body.
+    if (isVerifiedProductionHtml(response)) return response;
     const contentType = response.headers.get("content-type") || "";
     const pathname = new URL(request.url).pathname;
     const decodedPathname = decodeURIComponent(pathname);

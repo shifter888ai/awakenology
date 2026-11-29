@@ -33,7 +33,7 @@ REQUIRED_EDITOR_FILES = {
     "editor/shared-editing-core.js",
 }
 PRODUCTION_MARKER = '<meta name="awakenology-build" content="production-static-v1">'
-PRODUCTION_HEADERS = "/*\n  X-Awakenology-Build: production-static-v1\n"
+PRODUCTION_HEADER = "  X-Awakenology-Build: production-static-v1"
 
 
 def tracked_files():
@@ -64,6 +64,21 @@ def add_production_marker(html, source_path):
         raise AssertionError(f"Expected one closing head tag: {source_path}")
     match = matches[0]
     return html[:match.start()] + PRODUCTION_MARKER + html[match.start():]
+
+
+def production_headers(public_html):
+    """Mark only prebuilt public HTML routes; leave 404 and Editor assets on runtime handling."""
+    paths = set()
+    for source_path in public_html:
+        if source_path == "index.html":
+            paths.update({"/", "/index.html"})
+        else:
+            directory = source_path[:-len("index.html")]
+            paths.update({"/" + directory, "/" + directory + "index.html"})
+    lines = []
+    for path in sorted(paths):
+        lines.extend((path, PRODUCTION_HEADER))
+    return "\n".join(lines) + "\n"
 
 
 def copy_file(source_root, output_root, relative_path):
@@ -119,7 +134,7 @@ def main():
 
     # The Worker can use this explicit response header to bypass duplicate HTMLRewriter
     # injection later. No noindex or cache policy is introduced by this build.
-    (DIST / "_headers").write_text(PRODUCTION_HEADERS, encoding="utf-8", newline="")
+    (DIST / "_headers").write_text(production_headers(public_html), encoding="utf-8", newline="")
 
     # These files are served only after the existing editor-host/session checks.
     editor_files = sorted(path for path in tracked if path.startswith("editor/"))
@@ -144,6 +159,8 @@ def main():
     headers_content = (DIST / "_headers").read_text(encoding="utf-8")
     if "X-Awakenology-Build: production-static-v1" not in headers_content or "X-Robots-Tag" in headers_content:
         raise AssertionError("Production _headers marker is missing or contains an unintended robots policy")
+    if "/404.html" in headers_content or "editor/" in headers_content:
+        raise AssertionError("Production marker must not cover the custom 404 or Editor assets")
 
     failures = []
     for source_path in public_html:

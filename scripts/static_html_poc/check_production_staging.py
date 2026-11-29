@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Read-only smoke checks for the isolated production-shaped Workers.dev staging Worker."""
+import os
+import sys
+import urllib.error
+import urllib.request
+from bs4 import BeautifulSoup
+
+BASE = os.environ.get(
+    "AWAKENOLOGY_STATIC_STAGING_URL",
+    "https://awakenology-production-static-staging.shifter888.workers.dev",
+).rstrip("/")
+
+
+def request(path, method="GET", headers=None, data=None):
+    req = urllib.request.Request(BASE + path, data=data, headers=headers or {}, method=method)
+    try:
+        response = urllib.request.urlopen(req, timeout=30)
+    except urllib.error.HTTPError as exc:
+        response = exc
+    body = response.read()
+    return response.code, {k.lower(): v for k, v in response.headers.items()}, body
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+    print("PASS:", message)
+
+
+def main():
+    for path in ("/", "/Chinese/", "/大揭露6/"):
+        status, headers, body = request(path)
+        html = body.decode("utf-8", "replace")
+        soup = BeautifulSoup(html, "html.parser")
+        require(status == 200 and "text/html" in headers.get("content-type", ""), path + " returns HTML 200")
+        require(headers.get("x-awakenology-build") == "production-static-v1", path + " carries the verified build response header")
+        require(len(soup.find_all("meta", attrs={"name": "awakenology-build", "content": "production-static-v1"})) == 1,
+                path + " contains exactly one production build marker")
+        require(len(soup.find_all("header", id="awakenology-site-header")) == 1,
+                path + " has exactly one shared site header (no duplicate Worker transform)")
+        require(len(soup.find_all("footer", id="awakenology-site-footer")) == 1,
+                path + " has exactly one shared site footer (no duplicate Worker transform)")
+
+    for path, expected_widget in (("/search/", "search-bar-snippet"), ("/ask/", "chat-page-snippet")):
+        status, headers, body = request(path)
+        soup = BeautifulSoup(body.decode("utf-8", "replace"), "html.parser")
+        robots = " ".join(tag.get("content", "") for tag in soup.find_all("meta", attrs={"name": "robots"})).lower()
+        require(status == 200 and headers.get("x-awakenology-build") == "production-static-v1",
+                path + " serves prebuilt HTML")
+        require(soup.find(expected_widget) is not None, path + " retains its dedicated widget")
+        require("noindex" in robots, path + " remains noindex")
+
+    for path in ("/robots.txt", "/sitemap.xml", "/css/common-bundle.css", "/gallery/favicons/favicon.png"):
+        status, headers, _ = request(path)
+        require(status == 200, path + " is available")
+        require("x-awakenology-build" not in headers, path + " does not receive the HTML-only marker")
+
+    status, headers, body = request("/__static_staging_missing_route_check__")
+    soup = BeautifulSoup(body.decode("utf-8", "replace"), "html.parser")
+    require(status == 404, "missing route returns HTTP 404")
+    require("x-awakenology-build" not in headers, "custom 404 is not bypassed by the prebuilt HTML marker")
+    require(len(soup.find_all("header", id="awakenology-site-header")) == 1,
+            "custom 404 still receives the existing Worker header transformation")
+
+    for path in ("/editor/", "/api/editor/create-draft-pr", "/api/editor/publish-page"):
+        status, _, _ = request(path)
+        require(status == 404, path + " remains unavailable on public staging")
+
+    host = BASE.split("://", 1)[1]
+    status, _, _ = request("/api/contact", method="POST",
+                           headers={"Origin": "https://" + host, "Content-Type": "application/x-www-form-urlencoded"},
+                           data=b"")
+    require(status == 403, "contact submission is denied on the staging hostname")
+
+    status, headers, _ = request("/ai-search/")
+    require(status == 301 and headers.get("location", "").endswith("/search/"),
+            "legacy AI Search route retains its redirect")
+
+    print("PASS: integrated production-static staging smoke checks complete")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print("FAIL:", str(exc), file=sys.stderr)
+        raise
