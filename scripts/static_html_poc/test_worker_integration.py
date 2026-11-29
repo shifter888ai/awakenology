@@ -41,6 +41,10 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         for forbidden in ("routes", "vars", "send_email", "account_id", "env"):
             self.assertNotIn(forbidden, self.config)
 
+    def test_pull_request_validation_targets_current_main_base(self):
+        self.assertIn("  pull_request:\\n    branches:\\n      - main", self.workflow)
+        self.assertNotIn("plan/production-static-html-build", self.workflow)
+
     def test_staging_deployment_requires_manual_true_confirmation(self):
         self.assertIn("workflow_dispatch:", self.workflow)
         self.assertIn("confirm_staging_deploy:", self.workflow)
