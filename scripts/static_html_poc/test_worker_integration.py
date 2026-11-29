@@ -20,10 +20,16 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
                         self.worker.index('const contentType = response.headers.get("content-type")', self.worker.index("const response = await env.ASSETS.fetch(request);")))
 
     def test_private_routes_are_rejected_before_public_asset_fetch(self):
-        asset_fetch = self.worker.index("const response = await env.ASSETS.fetch(request);")
+        asset_fetch = self.worker.index("const response = await env.ASSETS.fetch(assetRequest);")
         self.assertLess(self.worker.index("if (isEditorHost) return handleEditorRequest"), asset_fetch)
         self.assertLess(self.worker.index("if (isEditorPath || isEditorApi || isPublishApi)"), asset_fetch)
         self.assertLess(self.worker.index('url.pathname === "/ai-search"'), asset_fetch)
+
+    def test_worker_resolves_directory_routes_to_explicit_index_files(self):
+        self.assertIn('if (assetRequestUrl.pathname === "/" || assetRequestUrl.pathname.endsWith("/"))', self.worker)
+        self.assertIn('assetRequestUrl.pathname += "index.html";', self.worker)
+        self.assertIn("new Request(assetRequestUrl.toString(), request)", self.worker)
+        self.assertIn("env.ASSETS.fetch(assetRequest)", self.worker)
 
     def test_builder_uses_bounded_marker_rule_and_excludes_private_html(self):
         self.assertIn("def production_headers(public_html):", self.builder)
