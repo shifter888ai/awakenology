@@ -28,6 +28,16 @@ class ProductionStaticBuilderTests(unittest.TestCase):
         self.assertNotIn("X-Robots-Tag", headers)
         self.assertNotIn("noindex", headers.lower())
 
+    def test_production_headers_use_one_wildcard_rule(self):
+        headers = production_headers(["index.html", "English/index.html", "Chinese/index.html"])
+        self.assertEqual(headers, "/*\\n" + PRODUCTION_HEADER + "\\n")
+        self.assertEqual(len([line for line in headers.splitlines() if line and not line.startswith(" ")]), 1)
+        self.assertNotIn("X-Robots-Tag", headers)
+
+    def test_production_headers_fail_closed_without_root_route(self):
+        with self.assertRaisesRegex(AssertionError, "public root HTML route"):
+            production_headers(["English/index.html"])
+
     def test_marker_detection_is_case_insensitive(self):
         source = '<html><head><META NAME="AWAKENOLOGY-BUILD" content="other"></head><body></body></html>'
         with self.assertRaisesRegex(AssertionError, "already exists"):
