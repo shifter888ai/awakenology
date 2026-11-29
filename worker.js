@@ -113,7 +113,17 @@ export default {
     if (url.pathname === "/ai-search" || url.pathname === "/ai-search/") {
       return Response.redirect(new URL("/search/" + url.search, url.origin).toString(), 301);
     }
-    const response = await env.ASSETS.fetch(request);
+    // Resolve directory routes explicitly to their built index.html assets.
+    // This avoids relying on the asset handler's implicit directory-index behavior,
+    // while preserving the original URL for runtime transformations and redirects.
+    const assetRequestUrl = new URL(request.url);
+    if (assetRequestUrl.pathname === "/" || assetRequestUrl.pathname.endsWith("/")) {
+      assetRequestUrl.pathname += "index.html";
+    }
+    const assetRequest = assetRequestUrl.pathname === url.pathname
+      ? request
+      : new Request(assetRequestUrl.toString(), request);
+    const response = await env.ASSETS.fetch(assetRequest);
     // Only prebuilt public HTML receives this exact marker. Returning the original
     // response avoids a second HTMLRewriter pass and preserves its streamed body.
     if (isVerifiedProductionHtml(response)) return response;

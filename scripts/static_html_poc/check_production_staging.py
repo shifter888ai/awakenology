@@ -22,18 +22,37 @@ def request(path, method="GET", headers=None, data=None):
     return response.code, {k.lower(): v for k, v in response.headers.items()}, body
 
 
-def require(condition, message):
+def response_details(status, headers, body):
+    details = [f"HTTP {status}", f"content-type={headers.get('content-type', '<missing>')}"]
+    if headers.get("location"):
+        details.append(f"location={headers['location']}")
+    snippet = " ".join(body[:240].decode("utf-8", "replace").split())
+    if snippet:
+        details.append(f"body={snippet!r}")
+    return "; ".join(details)
+
+
+def require(condition, message, detail=None):
     if not condition:
-        raise AssertionError(message)
+        suffix = f" ({detail})" if detail else ""
+        raise AssertionError(message + suffix)
     print("PASS:", message)
 
 
 def main():
+    # Verify the root file itself independently, so a path-resolution regression
+    # can be distinguished from a missing or invalid root build artifact.
+    root_index_status, root_index_headers, root_index_body = request("/index.html")
+    require(root_index_status == 200 and "text/html" in root_index_headers.get("content-type", ""),
+            "/index.html directly serves the root HTML artifact",
+            response_details(root_index_status, root_index_headers, root_index_body))
+
     for path in ("/", "/Chinese/", "/大揭露6/"):
         status, headers, body = request(path)
         html = body.decode("utf-8", "replace")
         soup = BeautifulSoup(html, "html.parser")
-        require(status == 200 and "text/html" in headers.get("content-type", ""), path + " returns HTML 200")
+        require(status == 200 and "text/html" in headers.get("content-type", ""),
+                path + " returns HTML 200", response_details(status, headers, body))
         require(headers.get("x-awakenology-build") == "production-static-v1", path + " carries the verified build response header")
         require(len(soup.find_all("meta", attrs={"name": "awakenology-build", "content": "production-static-v1"})) == 1,
                 path + " contains exactly one production build marker")
