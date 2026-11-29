@@ -30,7 +30,7 @@ class ProductionStaticBuilderTests(unittest.TestCase):
 
     def test_production_headers_use_one_wildcard_rule(self):
         headers = production_headers(["index.html", "English/index.html", "Chinese/index.html"])
-        self.assertEqual(headers, "/*\\n" + PRODUCTION_HEADER + "\\n")
+        self.assertEqual(headers, "/*\n" + PRODUCTION_HEADER + "\n")
         self.assertEqual(len([line for line in headers.splitlines() if line and not line.startswith(" ")]), 1)
         self.assertNotIn("X-Robots-Tag", headers)
 
