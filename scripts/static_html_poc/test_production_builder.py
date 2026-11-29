@@ -2,7 +2,8 @@ import unittest
 
 from build_production import (
     PRODUCTION_MARKER,
-    PRODUCTION_HEADERS,
+    PRODUCTION_HEADER,
+    production_headers,
     add_production_marker,
     is_public_asset,
 )
@@ -16,10 +17,16 @@ class ProductionStaticBuilderTests(unittest.TestCase):
         self.assertIn("</title>" + PRODUCTION_MARKER + "</head>", result)
         self.assertTrue(result.endswith("<body><article>Keep  text</article></body></html>"))
 
-    def test_production_headers_supply_marker_without_noindex(self):
-        self.assertIn("X-Awakenology-Build: production-static-v1", PRODUCTION_HEADERS)
-        self.assertNotIn("X-Robots-Tag", PRODUCTION_HEADERS)
-        self.assertNotIn("noindex", PRODUCTION_HEADERS.lower())
+    def test_production_headers_mark_only_prebuilt_public_html_routes(self):
+        headers = production_headers(["index.html", "English/index.html", "Chinese/index.html"])
+        self.assertIn("/\\n" + PRODUCTION_HEADER, headers)
+        self.assertIn("/index.html\\n" + PRODUCTION_HEADER, headers)
+        self.assertIn("/English/\\n" + PRODUCTION_HEADER, headers)
+        self.assertIn("/English/index.html\\n" + PRODUCTION_HEADER, headers)
+        self.assertNotIn("/404.html", headers)
+        self.assertNotIn("editor/", headers)
+        self.assertNotIn("X-Robots-Tag", headers)
+        self.assertNotIn("noindex", headers.lower())
 
     def test_marker_detection_is_case_insensitive(self):
         source = '<html><head><META NAME="AWAKENOLOGY-BUILD" content="other"></head><body></body></html>'
