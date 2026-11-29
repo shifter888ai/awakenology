@@ -1,16 +1,14 @@
 """Build the production-shaped static asset tree without deploying or changing Wrangler config.
 
-Unlike build_preview.py, this output is indexable and retains the authenticated Editor
+Unlike build_preview.py, this output is indexable and retains authenticated Editor
 assets, production robots.txt, and sitemap.xml. The Worker must explicitly recognize
 the production build marker before this artifact can be used in production.
 """
 import hashlib
+import re
 import shutil
 import subprocess
 from pathlib import Path
-import re
-
-from bs4 import BeautifulSoup
 
 from build_staging import local_asset_references
 from check_full_inventory import public_sources, ROOT
@@ -58,10 +56,10 @@ def is_public_asset(path):
 def add_production_marker(html, source_path):
     """Add a unique build marker without reparsing/serializing article HTML."""
     if PRODUCTION_MARKER in html or re.search(
-        r'<meta\\s+name=["\\']awakenology-build["\\']', html, re.I
+        r'<meta\s+name=["\']awakenology-build["\']', html, re.I
     ):
         raise AssertionError(f"Production build marker already exists: {source_path}")
-    matches = list(re.finditer(r"</head\\s*>", html, re.I))
+    matches = list(re.finditer(r"</head\s*>", html, re.I))
     if len(matches) != 1:
         raise AssertionError(f"Expected one closing head tag: {source_path}")
     match = matches[0]
@@ -81,7 +79,7 @@ def main():
     DIST.mkdir(parents=True)
 
     tracked = tracked_files()
-    public_html, excluded_html = public_sources()
+    public_html, _excluded_html = public_sources()
     required_control_files = {"404.html", "robots.txt", "sitemap.xml"}
     missing_control = sorted(required_control_files - tracked)
     if missing_control:
@@ -108,10 +106,8 @@ def main():
             raise AssertionError(f"Non-deterministic production HTML build: {source_path}")
         built_html.append(source_path)
 
-    # Keep the custom 404 page unchanged. It is a platform fallback, not a public article.
     copy_file(ROOT, DIST, "404.html")
 
-    # Public static resources, including the production robots policy and sitemap.
     copied_assets = []
     for path in sorted(tracked):
         if path in required_control_files:
@@ -121,7 +117,7 @@ def main():
             copy_file(ROOT, DIST, path)
             copied_assets.append(path)
 
-    # Editor HTML and its supporting files are private by hostname + Worker session gate.
+    # These files are served only after the existing editor-host/session checks.
     editor_files = sorted(path for path in tracked if path.startswith("editor/"))
     for path in editor_files:
         copy_file(ROOT, DIST, path)
@@ -130,15 +126,14 @@ def main():
         path.relative_to(DIST).as_posix()
         for path in DIST.rglob("*") if path.is_file()
     }
-    expected_html = set(public_html) | {"404.html"} | set(editor_files)
-    missing = sorted(expected_html - copied)
+    expected_files = set(public_html) | {"404.html"} | set(editor_files) | required_control_files
+    missing = sorted(expected_files - copied)
     forbidden = sorted(path for path in copied if path.startswith(PRIVATE_PREFIXES))
     if missing:
         raise AssertionError(f"Production output is missing required files: {missing[:25]}")
     if forbidden:
         raise AssertionError(f"Private tooling entered production output: {forbidden[:25]}")
 
-    # Confirm control files are byte-identical to their tracked source versions.
     for path in required_control_files:
         if (DIST / path).read_bytes() != (ROOT / path).read_bytes():
             raise AssertionError(f"Production control file changed during build: {path}")
@@ -150,7 +145,8 @@ def main():
     for source_path in editor_files:
         if source_path.lower().endswith((".html", ".htm")):
             html = (DIST / source_path).read_text(encoding="utf-8")
-            failures.extend(local_asset_references(html, copied, "/" + source_path))
+            editor_route = "/" + Path(source_path).parent.as_posix().rstrip("/") + "/"
+            failures.extend(local_asset_references(html, copied, editor_route))
     if failures:
         raise AssertionError(
             f"{len(failures)} local HTML asset references are missing: {failures[:25]}"
