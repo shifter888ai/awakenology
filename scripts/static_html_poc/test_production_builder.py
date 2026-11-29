@@ -19,7 +19,7 @@ class ProductionStaticBuilderTests(unittest.TestCase):
 
     def test_production_headers_mark_public_html_with_single_wildcard(self):
         headers = production_headers(["index.html", "English/index.html", "Chinese/index.html"])
-        self.assertEqual(headers, "/*\\n" + PRODUCTION_HEADER + "\\n")
+        self.assertEqual(headers, "/*\n" + PRODUCTION_HEADER + "\n")
         self.assertNotIn("X-Robots-Tag", headers)
         self.assertNotIn("noindex", headers.lower())
 
