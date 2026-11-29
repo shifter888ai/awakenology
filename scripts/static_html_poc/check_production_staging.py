@@ -4,6 +4,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 from bs4 import BeautifulSoup
 
 BASE = os.environ.get(
@@ -15,7 +16,8 @@ BASE = os.environ.get(
 def request(path, method="GET", headers=None, data=None):
     request_headers = {"User-Agent": "Awakenology-Staging-SmokeCheck/1.0"}
     request_headers.update(headers or {})
-    req = urllib.request.Request(BASE + path, data=data, headers=request_headers, method=method)
+    encoded_path = quote(path, safe="/%:@!    req = urllib.request.Request(BASE + path, data=data, headers=request_headers, method=method)'()*+,;=-._~")
+    req = urllib.request.Request(BASE + encoded_path, data=data, headers=request_headers, method=method)
     try:
         response = urllib.request.urlopen(req, timeout=30)
     except urllib.error.HTTPError as exc:
