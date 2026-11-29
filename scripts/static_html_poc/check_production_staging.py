@@ -13,7 +13,9 @@ BASE = os.environ.get(
 
 
 def request(path, method="GET", headers=None, data=None):
-    req = urllib.request.Request(BASE + path, data=data, headers=headers or {}, method=method)
+    request_headers = {"User-Agent": "Awakenology-Staging-SmokeCheck/1.0"}
+    request_headers.update(headers or {})
+    req = urllib.request.Request(BASE + path, data=data, headers=request_headers, method=method)
     try:
         response = urllib.request.urlopen(req, timeout=30)
     except urllib.error.HTTPError as exc:
