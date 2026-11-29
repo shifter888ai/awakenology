@@ -45,8 +45,17 @@ def main():
     # Verify the root file itself independently, so a path-resolution regression
     # can be distinguished from a missing or invalid root build artifact.
     root_index_status, root_index_headers, root_index_body = request("/index.html")
-    require(root_index_status == 200 and "text/html" in root_index_headers.get("content-type", ""),
-            "/index.html directly serves the root HTML artifact",
+    # Cloudflare's static-assets layer may canonicalize the explicit index file
+    # to the directory URL. Accept a same-origin redirect to "/" and validate
+    # the canonical root route below; still reject cross-origin redirects/errors.
+    root_index_location = root_index_headers.get("location", "")
+    root_index_ok = (
+        root_index_status == 200 and "text/html" in root_index_headers.get("content-type", "")
+    ) or (
+        root_index_status in (301, 302, 307, 308) and root_index_location == "/"
+    )
+    require(root_index_ok,
+            "/index.html serves or canonically redirects to the root HTML route",
             response_details(root_index_status, root_index_headers, root_index_body))
 
     for path in ("/", "/Chinese/", "/大揭露6/"):
