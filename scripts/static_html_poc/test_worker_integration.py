@@ -25,10 +25,13 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         self.assertLess(self.worker.index("if (isEditorPath || isEditorApi || isPublishApi)"), asset_fetch)
         self.assertLess(self.worker.index('url.pathname === "/ai-search"'), asset_fetch)
 
-    def test_builder_scopes_marker_to_public_html_not_404_or_editor(self):
+    def test_builder_uses_bounded_marker_rule_and_excludes_private_html(self):
         self.assertIn("def production_headers(public_html):", self.builder)
         self.assertIn('production_headers(public_html)', self.builder)
-        self.assertIn('if "/404.html" in headers_content or "editor/" in headers_content:', self.builder)
+        self.assertIn('return "/*\\n" + PRODUCTION_HEADER + "\\n"', self.builder)
+        self.assertIn('path.startswith("editor/")', self.builder)
+        self.assertIn('required_control_files = {"404.html", "robots.txt", "sitemap.xml"}', self.builder)
+        self.assertIn('rule_count > 100', self.builder)
 
     def test_staging_config_is_workers_dev_only_and_uses_production_artifact(self):
         self.assertEqual(self.config["name"], "awakenology-production-static-staging")
