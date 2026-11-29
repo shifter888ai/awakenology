@@ -33,7 +33,7 @@ REQUIRED_EDITOR_FILES = {
     "editor/shared-editing-core.js",
 }
 PRODUCTION_MARKER = '<meta name="awakenology-build" content="production-static-v1">'
-PRODUCTION_HEADERS = "/*\\n  X-Awakenology-Build: production-static-v1\\n"
+PRODUCTION_HEADERS = "/*\n  X-Awakenology-Build: production-static-v1\n"
 
 
 def tracked_files():
