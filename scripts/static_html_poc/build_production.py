@@ -74,7 +74,7 @@ def production_headers(public_html):
     """
     if not public_html or "index.html" not in public_html:
         raise AssertionError("Production headers require the public root HTML route")
-    return "/*\\n" + PRODUCTION_HEADER + "\\n"
+    return "/*\n" + PRODUCTION_HEADER + "\n"
 
 def copy_file(source_root, output_root, relative_path):
     source = source_root / relative_path
