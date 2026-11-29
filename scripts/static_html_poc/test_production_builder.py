@@ -17,14 +17,9 @@ class ProductionStaticBuilderTests(unittest.TestCase):
         self.assertIn("</title>" + PRODUCTION_MARKER + "</head>", result)
         self.assertTrue(result.endswith("<body><article>Keep  text</article></body></html>"))
 
-    def test_production_headers_mark_only_prebuilt_public_html_routes(self):
+    def test_production_headers_mark_public_html_with_single_wildcard(self):
         headers = production_headers(["index.html", "English/index.html", "Chinese/index.html"])
-        self.assertIn("/\n" + PRODUCTION_HEADER, headers)
-        self.assertIn("/index.html\n" + PRODUCTION_HEADER, headers)
-        self.assertIn("/English/\n" + PRODUCTION_HEADER, headers)
-        self.assertIn("/English/index.html\n" + PRODUCTION_HEADER, headers)
-        self.assertNotIn("/404.html", headers)
-        self.assertNotIn("editor/", headers)
+        self.assertEqual(headers, "/*\\n" + PRODUCTION_HEADER + "\\n")
         self.assertNotIn("X-Robots-Tag", headers)
         self.assertNotIn("noindex", headers.lower())
 
