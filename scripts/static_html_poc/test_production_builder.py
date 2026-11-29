@@ -22,7 +22,6 @@ class ProductionStaticBuilderTests(unittest.TestCase):
 
     def test_missing_or_ambiguous_head_close_fails_closed(self):
         for source in (
-            "<html><head></head><body></body></html>",
             "<html><head><title>Broken</title><body></body></html>",
             "<html><head></head></html></head>",
         ):
