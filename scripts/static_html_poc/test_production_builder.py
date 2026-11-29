@@ -34,6 +34,11 @@ class ProductionStaticBuilderTests(unittest.TestCase):
         self.assertEqual(len([line for line in headers.splitlines() if line and not line.startswith(" ")]), 1)
         self.assertNotIn("X-Robots-Tag", headers)
 
+    def test_production_headers_rule_applies_to_public_html_routes(self):
+        headers = production_headers(["index.html", "English/index.html", "Chinese/index.html"])
+        self.assertIn("/*", headers)
+        self.assertIn(PRODUCTION_HEADER.strip(), headers)
+
     def test_production_headers_fail_closed_without_root_route(self):
         with self.assertRaisesRegex(AssertionError, "public root HTML route"):
             production_headers(["English/index.html"])
