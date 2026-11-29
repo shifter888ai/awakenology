@@ -142,6 +142,8 @@ def main():
     for source_path in public_html:
         route = "/" if source_path == "index.html" else "/" + source_path[:-len("index.html")]
         failures.extend(local_asset_references((DIST / source_path).read_text(encoding="utf-8"), copied, route))
+    not_found_html = (DIST / "404.html").read_text(encoding="utf-8")
+    failures.extend(local_asset_references(not_found_html, copied, "/404.html"))
     for source_path in editor_files:
         if source_path.lower().endswith((".html", ".htm")):
             html = (DIST / source_path).read_text(encoding="utf-8")
