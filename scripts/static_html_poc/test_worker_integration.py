@@ -17,7 +17,7 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         self.assertIn('response.headers.get("X-Awakenology-Build") === "production-static-v1"', self.worker)
         self.assertIn('contentType.toLowerCase().includes("text/html")', self.worker)
         self.assertLess(self.worker.index("if (isVerifiedProductionHtml(response)) return response;"),
-                        self.worker.index('const contentType = response.headers.get("content-type")', self.worker.index("const response = await env.ASSETS.fetch(request);")))
+                        self.worker.index('const contentType = response.headers.get("content-type")', self.worker.index("const response = await env.ASSETS.fetch(assetRequest);")))
 
     def test_private_routes_are_rejected_before_public_asset_fetch(self):
         asset_fetch = self.worker.index("const response = await env.ASSETS.fetch(assetRequest);")
