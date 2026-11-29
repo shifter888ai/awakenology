@@ -1,0 +1,60 @@
+import unittest
+
+from build_production import (
+    PRODUCTION_MARKER,
+    PRODUCTION_HEADERS,
+    add_production_marker,
+    is_public_asset,
+)
+
+
+class ProductionStaticBuilderTests(unittest.TestCase):
+    def test_marker_is_inserted_before_head_close_without_rewriting_body(self):
+        source = "<!doctype html><html><head><title>Example</title></head><body><article>Keep  text</article></body></html>"
+        result = add_production_marker(source, "index.html")
+        self.assertEqual(result.count(PRODUCTION_MARKER), 1)
+        self.assertIn("</title>" + PRODUCTION_MARKER + "</head>", result)
+        self.assertTrue(result.endswith("<body><article>Keep  text</article></body></html>"))
+
+    def test_production_headers_supply_marker_without_noindex(self):
+        self.assertIn("X-Awakenology-Build: production-static-v1", PRODUCTION_HEADERS)
+        self.assertNotIn("X-Robots-Tag", PRODUCTION_HEADERS)
+        self.assertNotIn("noindex", PRODUCTION_HEADERS.lower())
+
+    def test_marker_detection_is_case_insensitive(self):
+        source = '<html><head><META NAME="AWAKENOLOGY-BUILD" content="other"></head><body></body></html>'
+        with self.assertRaisesRegex(AssertionError, "already exists"):
+            add_production_marker(source, "index.html")
+
+    def test_missing_or_ambiguous_head_close_fails_closed(self):
+        for source in (
+            "<html><head><title>Broken</title><body></body></html>",
+            "<html><head></head></html></head>",
+        ):
+            with self.subTest(source=source):
+                with self.assertRaises(AssertionError):
+                    add_production_marker(source, "index.html")
+
+    def test_public_asset_filter_excludes_runtime_and_private_paths(self):
+        self.assertTrue(is_public_asset("assets/site.css"))
+        self.assertTrue(is_public_asset("gallery/cover.webp"))
+        self.assertTrue(is_public_asset("search/client.js"))
+        for path in (
+            "worker.js",
+            "editor-worker.js",
+            "wrangler.jsonc",
+            "migration-manifest.json",
+            "scripts/build.js",
+            "tests/fixture.json",
+            "Internal/notes.txt",
+            "New-Article/draft.html",
+            "github-editor/index.html",
+            "editor/index.html",
+            "src/editor-runtime.js",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(is_public_asset(path))
+
+
+if __name__ == "__main__":
+    unittest.main()
