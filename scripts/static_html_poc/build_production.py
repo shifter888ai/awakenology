@@ -33,6 +33,7 @@ REQUIRED_EDITOR_FILES = {
     "editor/shared-editing-core.js",
 }
 PRODUCTION_MARKER = '<meta name="awakenology-build" content="production-static-v1">'
+PRODUCTION_HEADERS = "/*\\n  X-Awakenology-Build: production-static-v1\\n"
 
 
 def tracked_files():
@@ -116,6 +117,10 @@ def main():
             copy_file(ROOT, DIST, path)
             copied_assets.append(path)
 
+    # The Worker can use this explicit response header to bypass duplicate HTMLRewriter
+    # injection later. No noindex or cache policy is introduced by this build.
+    (DIST / "_headers").write_text(PRODUCTION_HEADERS, encoding="utf-8", newline="")
+
     # These files are served only after the existing editor-host/session checks.
     editor_files = sorted(path for path in tracked if path.startswith("editor/"))
     for path in editor_files:
@@ -125,7 +130,7 @@ def main():
         path.relative_to(DIST).as_posix()
         for path in DIST.rglob("*") if path.is_file()
     }
-    expected_files = set(public_html) | {"404.html"} | set(editor_files) | required_control_files
+    expected_files = set(public_html) | {"404.html", "_headers"} | set(editor_files) | required_control_files
     missing = sorted(expected_files - copied)
     forbidden = sorted(path for path in copied if path.startswith(PRIVATE_PREFIXES))
     if missing:
@@ -136,6 +141,9 @@ def main():
     for path in required_control_files:
         if (DIST / path).read_bytes() != (ROOT / path).read_bytes():
             raise AssertionError(f"Production control file changed during build: {path}")
+    headers_content = (DIST / "_headers").read_text(encoding="utf-8")
+    if "X-Awakenology-Build: production-static-v1" not in headers_content or "X-Robots-Tag" in headers_content:
+        raise AssertionError("Production _headers marker is missing or contains an unintended robots policy")
 
     failures = []
     for source_path in public_html:
