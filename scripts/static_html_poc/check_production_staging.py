@@ -23,26 +23,24 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def request(path, method="GET", headers=None, data=None, follow_redirects=True):
     request_headers = {"User-Agent": "Awakenology-Staging-SmokeCheck/1.0"}
     request_headers.update(headers or {})
-    encoded_path = quote(path, safe="/%:@!def request(path, method="GET", headers=None, data=None):
-    request_headers = {"User-Agent": "Awakenology-Staging-SmokeCheck/1.0"}
-    request_headers.update(headers or {})
-    encoded_path = quote(path, safe="/%:@!    req = urllib.request.Request(BASE + path, data=data, headers=request_headers, method=method)'()*+,;=-._~")
-    req = urllib.request.Request(BASE + encoded_path, data=data, headers=request_headers, method=method)
-    try:
-        response = urllib.request.urlopen(req, timeout=30)
-    except urllib.error.HTTPError as exc:
-        response = exc
-    body = response.read()
-    return response.code, {k.lower(): v for k, v in response.headers.items()}, body'()*+,;=-._~")
-    req = urllib.request.Request(BASE + encoded_path, data=data, headers=request_headers, method=method)
-    opener = urllib.request.build_opener() if follow_redirects else urllib.request.build_opener(NoRedirect())
+    encoded_path = quote(path, safe="/%:@!$&'()*+,;=-._~")
+    req = urllib.request.Request(
+        BASE + encoded_path,
+        data=data,
+        headers=request_headers,
+        method=method,
+    )
+    opener = (
+        urllib.request.build_opener()
+        if follow_redirects
+        else urllib.request.build_opener(NoRedirect())
+    )
     try:
         response = opener.open(req, timeout=30)
     except urllib.error.HTTPError as exc:
         response = exc
     body = response.read()
     return response.code, {k.lower(): v for k, v in response.headers.items()}, body
-
 
 def response_details(status, headers, body):
     details = [f"HTTP {status}", f"content-type={headers.get('content-type', '<missing>')}"]
