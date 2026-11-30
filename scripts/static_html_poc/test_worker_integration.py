@@ -13,14 +13,26 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         cls.config = json.loads((ROOT / "wrangler.production-staging.jsonc").read_text(encoding="utf-8"))
         cls.workflow = (ROOT / ".github/workflows/production-static-staging.yml").read_text(encoding="utf-8")
 
-    def test_worker_bypasses_only_html_with_exact_build_header(self):
+    def test_worker_bypasses_only_successful_html_with_exact_build_header(self):
+        self.assertIn("response.status === 200", self.worker)
         self.assertIn('response.headers.get("X-Awakenology-Build") === "production-static-v1"', self.worker)
         self.assertIn('contentType.toLowerCase().includes("text/html")', self.worker)
+        self.assertIn("function withoutProductionBuildMarker(response)", self.worker)
+        self.assertIn('headers.delete("X-Awakenology-Build")', self.worker)
+        self.assertIn("response = withoutProductionBuildMarker(response);", self.worker)
         self.assertLess(self.worker.index("if (isVerifiedProductionHtml(response)) return response;"),
-                        self.worker.index('const contentType = response.headers.get("content-type")', self.worker.index("const response = await env.ASSETS.fetch(request);")))
+                        self.worker.index("response = withoutProductionBuildMarker(response);"))
+        self.assertLess(self.worker.index("response = withoutProductionBuildMarker(response);"),
+                        self.worker.index('const contentType = response.headers.get("content-type")', self.worker.index("let response = await env.ASSETS.fetch(request);")))
+
+    def test_marked_not_found_html_is_transformed_instead_of_bypassed(self):
+        self.assertIn("response.status === 200", self.worker)
+        self.assertIn("response = withoutProductionBuildMarker(response);", self.worker)
+        self.assertIn('.on("header.site-header"', self.worker)
+        self.assertIn('.on("footer"', self.worker)
 
     def test_private_routes_are_rejected_before_public_asset_fetch(self):
-        asset_fetch = self.worker.index("const response = await env.ASSETS.fetch(request);")
+        asset_fetch = self.worker.index("let response = await env.ASSETS.fetch(request);")
         self.assertLess(self.worker.index("if (isEditorHost) return handleEditorRequest"), asset_fetch)
         self.assertLess(self.worker.index("if (isEditorPath || isEditorApi || isPublishApi)"), asset_fetch)
         self.assertLess(self.worker.index('url.pathname === "/ai-search"'), asset_fetch)
