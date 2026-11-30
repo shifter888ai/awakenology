@@ -32,7 +32,7 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         self.assertIn('.on("footer"', self.worker)
 
     def test_private_routes_are_rejected_before_public_asset_fetch(self):
-        asset_fetch = self.worker.index("const response = await env.ASSETS.fetch(request);")
+        asset_fetch = self.worker.index("let response = await env.ASSETS.fetch(request);")
         self.assertLess(self.worker.index("if (isEditorHost) return handleEditorRequest"), asset_fetch)
         self.assertLess(self.worker.index("if (isEditorPath || isEditorApi || isPublishApi)"), asset_fetch)
         self.assertLess(self.worker.index('url.pathname === "/ai-search"'), asset_fetch)
