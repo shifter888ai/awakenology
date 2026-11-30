@@ -13,13 +13,31 @@ BASE = os.environ.get(
 ).rstrip("/")
 
 
-def request(path, method="GET", headers=None, data=None):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Expose redirect responses to checks that need to verify status and Location."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def request(path, method="GET", headers=None, data=None, follow_redirects=True):
+    request_headers = {"User-Agent": "Awakenology-Staging-SmokeCheck/1.0"}
+    request_headers.update(headers or {})
+    encoded_path = quote(path, safe="/%:@!def request(path, method="GET", headers=None, data=None):
     request_headers = {"User-Agent": "Awakenology-Staging-SmokeCheck/1.0"}
     request_headers.update(headers or {})
     encoded_path = quote(path, safe="/%:@!    req = urllib.request.Request(BASE + path, data=data, headers=request_headers, method=method)'()*+,;=-._~")
     req = urllib.request.Request(BASE + encoded_path, data=data, headers=request_headers, method=method)
     try:
         response = urllib.request.urlopen(req, timeout=30)
+    except urllib.error.HTTPError as exc:
+        response = exc
+    body = response.read()
+    return response.code, {k.lower(): v for k, v in response.headers.items()}, body'()*+,;=-._~")
+    req = urllib.request.Request(BASE + encoded_path, data=data, headers=request_headers, method=method)
+    opener = urllib.request.build_opener() if follow_redirects else urllib.request.build_opener(NoRedirect())
+    try:
+        response = opener.open(req, timeout=30)
     except urllib.error.HTTPError as exc:
         response = exc
     body = response.read()
@@ -114,9 +132,10 @@ def main():
                            data=b"")
     require(status == 403, "contact submission is denied on the staging hostname")
 
-    status, headers, _ = request("/ai-search/")
+    status, headers, _ = request("/ai-search/", follow_redirects=False)
     require(status == 301 and headers.get("location", "").endswith("/search/"),
-            "legacy AI Search route retains its redirect")
+            "legacy AI Search route returns its expected redirect",
+            response_details(status, headers, b""))
 
     print("PASS: integrated production-static staging smoke checks complete")
 
