@@ -15,8 +15,20 @@ function jsonResponse(data, status = 200) {
 
 function isVerifiedProductionHtml(response) {
   const contentType = response.headers.get("content-type") || "";
-  return contentType.toLowerCase().includes("text/html") &&
+  return response.status === 200 &&
+    contentType.toLowerCase().includes("text/html") &&
     response.headers.get("X-Awakenology-Build") === "production-static-v1";
+}
+
+function withoutProductionBuildMarker(response) {
+  if (!response.headers.has("X-Awakenology-Build")) return response;
+  const headers = new Headers(response.headers);
+  headers.delete("X-Awakenology-Build");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
 }
 
 async function handleContactSubmission(request, env) {
@@ -116,10 +128,12 @@ export default {
     // Let Cloudflare Assets resolve directory index files from the original URL.
     // Rewriting "/" to "/index.html" causes the asset layer's canonical redirect
     // back to "/", creating a redirect loop.
-    const response = await env.ASSETS.fetch(request);
-    // Only prebuilt public HTML receives this exact marker. Returning the original
-    // response avoids a second HTMLRewriter pass and preserves its streamed body.
+    let response = await env.ASSETS.fetch(request);
+    // Only successful prebuilt public HTML may bypass the legacy HTML transform.
+    // The wildcard _headers rule also marks non-HTML assets and the custom 404,
+    // so remove that marker before handling either response normally.
     if (isVerifiedProductionHtml(response)) return response;
+    response = withoutProductionBuildMarker(response);
     const contentType = response.headers.get("content-type") || "";
     const pathname = new URL(request.url).pathname;
     const decodedPathname = decodeURIComponent(pathname);
