@@ -74,13 +74,22 @@ def main():
         require(len(soup.find_all("footer", id="awakenology-site-footer")) == 1,
                 path + " has exactly one shared site footer (no duplicate Worker transform)")
 
-    for path, expected_widget in (("/search/", "search-bar-snippet"), ("/ask/", "chat-page-snippet")):
+    for path, expected_widget in (("/search/", "search-form"), ("/ask/", "chat-page-snippet")):
         status, headers, body = request(path)
         soup = BeautifulSoup(body.decode("utf-8", "replace"), "html.parser")
         robots = " ".join(tag.get("content", "") for tag in soup.find_all("meta", attrs={"name": "robots"})).lower()
         require(status == 200 and headers.get("x-awakenology-build") == "production-static-v1",
                 path + " serves prebuilt HTML")
-        require(soup.find(expected_widget) is not None, path + " retains its dedicated widget")
+        if expected_widget == "search-form":
+            widget_present = (
+                soup.find("form", id="search-form") is not None
+                and soup.find("input", id="search-query") is not None
+            )
+            widget_description = "dedicated search form and input"
+        else:
+            widget_present = soup.find(expected_widget) is not None
+            widget_description = "dedicated chat widget"
+        require(widget_present, path + " retains its " + widget_description)
         require("noindex" in robots, path + " remains noindex")
 
     for path in ("/robots.txt", "/sitemap.xml", "/css/common-bundle.css", "/gallery/favicons/favicon.png"):
