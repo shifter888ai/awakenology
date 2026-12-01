@@ -70,7 +70,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          npx --yes wrangler@4.159.0 deployments status --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-before.json"
+          npx --yes wrangler@4.159.0 deployments list --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-before.json"
           python scripts/static_html_poc/staging_version.py capture "$RUNNER_TEMP/staging-before.json" >> "$GITHUB_OUTPUT"
       - name: Deploy to isolated workers.dev staging only
         uses: cloudflare/wrangler-action@v4
@@ -85,7 +85,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          npx --yes wrangler@4.159.0 deployments status --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-deployed.json"
+          npx --yes wrangler@4.159.0 deployments list --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-deployed.json"
           python scripts/static_html_poc/staging_version.py capture "$RUNNER_TEMP/staging-deployed.json" >> "$GITHUB_OUTPUT"
       - name: Verify integrated staging routes and security boundaries
         id: smoke_current
@@ -116,7 +116,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           for attempt in $(seq 1 12); do
-            npx --yes wrangler@4.159.0 deployments status --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-rolled-back.json"
+            npx --yes wrangler@4.159.0 deployments list --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-rolled-back.json"
             if python scripts/static_html_poc/staging_version.py verify "$RUNNER_TEMP/staging-rolled-back.json" "${{ steps.previous.outputs.version_id }}"; then
               exit 0
             fi
@@ -153,7 +153,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           for attempt in $(seq 1 12); do
-            npx --yes wrangler@4.159.0 deployments status --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-restored.json"
+            npx --yes wrangler@4.159.0 deployments list --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-restored.json"
             if python scripts/static_html_poc/staging_version.py verify "$RUNNER_TEMP/staging-restored.json" "${{ steps.deployed.outputs.version_id }}"; then
               exit 0
             fi

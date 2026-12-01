@@ -34,7 +34,7 @@ def _deployment_list(payload):
         raise ValueError("Deployment status must be a JSON object or array")
 
     if not isinstance(deployments, list) or not deployments:
-        raise ValueError("No staging deployment status was returned")
+        raise ValueError("No staging deployments were returned")
     return deployments
 
 
