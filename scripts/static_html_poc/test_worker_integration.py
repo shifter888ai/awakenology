@@ -109,6 +109,8 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         self.assertLess(verify_current, smoke_restored)
 
         baseline_verification = self.workflow[verify_baseline:preflight_previous]
+        self.assertIn("deployments status --json", baseline_verification)
+        self.assertIn("staging-preflight.json", baseline_verification)
         self.assertIn("staging_version.py verify", baseline_verification)
         self.assertIn("steps.previous.outputs.version_id", baseline_verification)
 
