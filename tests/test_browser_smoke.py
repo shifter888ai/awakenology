@@ -23,6 +23,12 @@ class BrowserSmokeHelpersTests(unittest.TestCase):
             with self.subTest(url=url):
                 self.assertEqual(AUDIT.route_language(url), expected)
 
+    def test_search_and_ask_routes_are_included_outside_sitemap(self):
+        self.assertEqual(
+            AUDIT.UTILITY_ROUTES,
+            ["https://awakenology.space/search/", "https://awakenology.space/ask/"],
+        )
+
     def test_mobile_sample_includes_home_and_language_buckets(self):
         routes = [
             "https://awakenology.space/",
