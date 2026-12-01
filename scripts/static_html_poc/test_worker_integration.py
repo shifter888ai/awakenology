@@ -97,7 +97,7 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         self.assertIn("steps.smoke_current.outcome == 'success'", restore_block)
         self.assertIn("steps.verify_previous.outcome == 'success'", restore_block)
         self.assertIn("run_staging_smoke.py", self.workflow)
-        self.assertIn("deployments list --json --config wrangler.production-staging.jsonc", self.workflow)
+        self.assertIn("deployments status --json --config wrangler.production-staging.jsonc", self.workflow)
         self.assertLess(rollback, verify_previous)
         self.assertLess(verify_previous, smoke_previous)
         self.assertLess(smoke_previous, restore)

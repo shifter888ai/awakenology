@@ -20,9 +20,18 @@ def _deployment_list(payload):
         result = payload.get("result")
         if isinstance(result, (dict, list)):
             payload = result
-        deployments = payload if isinstance(payload, list) else payload.get("deployments")
+        if isinstance(payload, list):
+            deployments = payload
+        elif isinstance(payload, dict) and isinstance(payload.get("versions"), list):
+            # `wrangler deployments status --json` returns the live deployment
+            # directly, unlike `deployments list --json`, which returns history.
+            deployments = [payload]
+        elif isinstance(payload, dict):
+            deployments = payload.get("deployments")
+        else:
+            deployments = None
     else:
-        raise ValueError("Deployment listing must be a JSON object or array")
+        raise ValueError("Deployment status must be a JSON object or array")
 
     if not isinstance(deployments, list) or not deployments:
         raise ValueError("No staging deployments were returned")
