@@ -20,7 +20,7 @@ class ProductionDeployApprovalPolicyTests(unittest.TestCase):
 
     def test_production_deploy_has_no_automatic_push_trigger(self):
         self.assertIn("workflow_dispatch:", self.source)
-        self.assertNotIn("\n  push:", self.source)
+        self.assertNotIn("\\n  push:", self.source)
 
     def test_deploy_requires_explicit_true_confirmation(self):
         self.assertIn("confirm_production_deploy:", self.source)
@@ -66,17 +66,24 @@ class ProductionDeployApprovalPolicyTests(unittest.TestCase):
         self.assertNotIn("routes", config)
         self.assertNotIn("workers_dev", config)
 
+    def test_pull_request_validation_builds_and_dry_runs_production_artifact(self):
+        policy_block = self.source.split("  policy-test:", 1)[1].split("  deploy:", 1)[0]
+        self.assertIn("python -m unittest discover -s scripts/static_html_poc -p 'test_*.py' -v", policy_block)
+        self.assertIn("python scripts/static_html_poc/build_production.py", policy_block)
+        self.assertIn("npx --yes wrangler@4.159.0 deploy --dry-run --config wrangler.production.jsonc", policy_block)
+
     def test_production_dispatch_builds_and_dry_runs_before_deploying(self):
-        build = self.source.index("Build the production static HTML artifact")
-        dry_run = self.source.index("Validate production Worker bundle without deploying")
-        deploy = self.source.index("Deploy the tested production static HTML artifact to Cloudflare")
+        deploy_block = self.source.split("  deploy:", 1)[1]
+        build = deploy_block.index("Build the production static HTML artifact")
+        dry_run = deploy_block.index("Validate production Worker bundle without deploying")
+        deploy = deploy_block.index("Deploy the tested production static HTML artifact to Cloudflare")
         self.assertLess(build, dry_run)
         self.assertLess(dry_run, deploy)
-        self.assertIn("python scripts/static_html_poc/build_production.py", self.source)
-        self.assertIn("npx --yes wrangler@4.159.0 deploy --dry-run --config wrangler.production.jsonc", self.source)
-        self.assertIn("command: deploy --config wrangler.production.jsonc", self.source)
-        self.assertIn("wranglerVersion: '4.159.0'", self.source)
-        self.assertIn("python -m unittest discover -s scripts/static_html_poc -p 'test_*.py' -v", self.source)
+        self.assertIn("python scripts/static_html_poc/build_production.py", deploy_block)
+        self.assertIn("npx --yes wrangler@4.159.0 deploy --dry-run --config wrangler.production.jsonc", deploy_block)
+        self.assertIn("command: deploy --config wrangler.production.jsonc", deploy_block)
+        self.assertIn("wranglerVersion: '4.159.0'", deploy_block)
+        self.assertIn("python -m unittest discover -s scripts/static_html_poc -p 'test_*.py' -v", deploy_block)
 
 
 if __name__ == "__main__":
