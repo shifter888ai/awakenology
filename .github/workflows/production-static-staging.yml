@@ -43,6 +43,9 @@ jobs:
 
   deploy-staging:
     if: github.event_name == 'workflow_dispatch' && inputs.confirm_staging_deploy == true
+    concurrency:
+      group: awakenology-isolated-staging-deploy
+      cancel-in-progress: false
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 30

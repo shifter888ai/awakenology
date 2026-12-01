@@ -66,6 +66,13 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         self.assertNotIn("      - plan/production-static-html-build", self.workflow)
 
 
+
+    def test_isolated_staging_deployments_are_serialized(self):
+        deploy_job = self.workflow.split("  deploy-staging:", 1)[1]
+        self.assertIn("concurrency:", deploy_job)
+        self.assertIn("group: awakenology-isolated-staging-deploy", deploy_job)
+        self.assertIn("cancel-in-progress: false", deploy_job)
+
     def test_staging_rollback_rehearsal_is_fail_safe(self):
         rollback = self.workflow.index("id: rollback_previous")
         verify_previous = self.workflow.index("id: verify_previous")
