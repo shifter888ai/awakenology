@@ -100,3 +100,22 @@ After the initial staging record above:
 - Live SEO audit [#46567630409](https://github.com/shifter888ai/awakenology/actions/runs/46567630409) passed: 155 HTML pages scanned; 2,465 local references checked with zero broken/read errors; 100 live resources sampled (98 pass, 2 redirects, 0 failures); 0 browser-smoke findings; 12 rendered-accessibility routes sampled with 2 findings. Consolidated audit: **0 high-severity findings and 4 lower-priority warnings**, down from 7 warnings before PR #535.
 
 The remaining acceptance gates listed above are unchanged. In particular, the successful staging deployment still predates PR #533 and PR #535; current main must be redeployed to isolated staging before staging acceptance is considered current. Physical iOS Safari and an operational staging rollback rehearsal remain outstanding.
+
+
+## Rollback rehearsal workflow prepared — 2026-12-01
+
+[PR #537](https://github.com/shifter888ai/awakenology/pull/537) is merged. The isolated staging workflow now retains its existing manual-only deployment gate and, on a confirmed dispatch, is designed to:
+
+1. Capture the currently active staging version ID.
+2. Deploy the latest production-shaped build to the isolated Workers.dev staging Worker.
+3. Run the integrated staging smoke suite.
+4. Roll back to the captured previous staging version, verify the exact active version ID, and rerun the smoke suite.
+5. Restore the newly tested version, verify its active version ID, and rerun the smoke suite.
+
+PR validation passed the helper unit tests, staging Worker/configuration integration checks, Wrangler dry-run, full inventory, read-only live HTTP contracts, desktop/mobile Chromium parity, content integrity, sitemap parity, and Live SEO audit. The staging deployment job was skipped on the PR as required. **The rollback rehearsal has been prepared but has not yet been executed.**
+
+To execute it, manually run [Production static Worker integration and isolated staging](https://github.com/shifter888ai/awakenology/actions/workflows/production-static-staging.yml) from `main` with `confirm_staging_deploy=true`. This affects only `awakenology-production-static-staging` on workers.dev. No production Worker, route, custom domain, DNS, secret, or OAuth setting is changed.
+
+## Physical iOS Safari acceptance
+
+The required device checklist is in [iOS Safari acceptance checklist](ios-safari-acceptance-checklist.md). It must be completed against the latest successful staging version after the workflow above finishes. Chromium desktop/mobile parity is useful but does not replace physical Safari testing.
