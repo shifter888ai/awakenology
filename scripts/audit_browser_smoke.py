@@ -358,9 +358,10 @@ async def inspect_route(browser, url, semaphore, viewport, screenshot=False, int
             await context.close()
         return rows
 
-async def run(routes, workers, max_routes, screenshots):
+async def run(routes, workers, max_routes, screenshots, browser_name='chromium'):
     async with async_playwright() as p:
-        browser = await p.chromium.launch()
+        browser_type = getattr(p, browser_name)
+        browser = await browser_type.launch()
         semaphore = asyncio.Semaphore(max(1, min(workers, 8)))
         targets = select_mobile_routes(routes, max_routes) if max_routes else routes
         desktop_targets = list(dict.fromkeys(targets + UTILITY_ROUTES))
@@ -381,13 +382,16 @@ def main():
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--max-routes", type=int, default=0, help="optional route cap for local smoke tests")
     parser.add_argument("--screenshots", action="store_true", help="save homepage and representative mobile screenshots")
+    parser.add_argument("--browser", choices=("chromium", "webkit"), default="chromium", help="browser engine for runtime checks")
+    parser.add_argument("--report", default="browser-smoke-report.csv", help="CSV report filename")
     args = parser.parse_args()
     routes = get_routes()
     if args.max_routes > 0 and args.max_routes < len(routes):
         print(f"Bounded browser sample: {args.max_routes} of {len(routes)} published routes; representative language sampling enabled")
-    findings, desktop_count, mobile_count = asyncio.run(run(routes, args.workers, args.max_routes, args.screenshots))
+    findings, desktop_count, mobile_count = asyncio.run(run(routes, args.workers, args.max_routes, args.screenshots, args.browser))
     fields = ["url","viewport","check","status","detail"]
-    with REPORT.open("w", encoding="utf-8", newline="") as stream:
+    report_path = ROOT / args.report
+    with report_path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         writer.writerows(findings)
@@ -395,7 +399,7 @@ def main():
     for row in findings:
         counts[row["check"]] = counts.get(row["check"], 0) + 1
     print(f"Sitemap routes: {len(routes)}; desktop checked: {desktop_count}; representative mobile checked: {mobile_count}")
-    print(f"Browser findings: {len(findings)}; report: {REPORT.name}")
+    print(f"Browser findings: {len(findings)}; report: {report_path.name}")
     for check, count in sorted(counts.items()):
         print(f"  {check}: {count}")
     return 0
