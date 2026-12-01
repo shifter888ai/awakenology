@@ -64,7 +64,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           AWAKENOLOGY_STAGING_WORKER: awakenology-production-static-staging
         run: python scripts/static_html_poc/check_staging_isolation.py
-      - name: Capture known-good isolated staging version
+      - name: Capture pre-deploy isolated staging version
         id: previous
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
