@@ -65,6 +65,29 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         self.assertIn("      - main", self.workflow)
         self.assertNotIn("      - plan/production-static-html-build", self.workflow)
 
+
+    def test_staging_rollback_rehearsal_is_fail_safe(self):
+        rollback = self.workflow.index("id: rollback_previous")
+        verify_previous = self.workflow.index("id: verify_previous")
+        smoke_previous = self.workflow.index("Smoke test rolled-back staging version")
+        restore = self.workflow.index("id: restore_current")
+        verify_current = self.workflow.index("id: verify_current")
+        smoke_restored = self.workflow.index("Smoke test restored current staging version")
+
+        rollback_block = self.workflow[rollback:verify_previous]
+        restore_block = self.workflow[restore:verify_current]
+        self.assertIn("if: always() && steps.previous.outputs.version_id != ''", rollback_block)
+        self.assertIn("if: always() && steps.rollback_previous.outcome == 'success'", self.workflow[verify_previous:smoke_previous])
+        self.assertIn("steps.smoke_current.outcome == 'success'", restore_block)
+        self.assertIn("steps.verify_previous.outcome == 'success'", restore_block)
+        self.assertIn("run_staging_smoke.py", self.workflow)
+        self.assertIn("deployments list --json --config wrangler.production-staging.jsonc", self.workflow)
+        self.assertLess(rollback, verify_previous)
+        self.assertLess(verify_previous, smoke_previous)
+        self.assertLess(smoke_previous, restore)
+        self.assertLess(restore, verify_current)
+        self.assertLess(verify_current, smoke_restored)
+
     def test_staging_deployment_requires_manual_true_confirmation(self):
         self.assertIn("workflow_dispatch:", self.workflow)
         self.assertIn("confirm_staging_deploy:", self.workflow)
