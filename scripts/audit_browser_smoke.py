@@ -197,21 +197,66 @@ async def inspect_route(browser, url, semaphore, viewport, screenshot=False, int
                     ask_facts = await page.locator("chat-page-snippet").evaluate("""el => {
                       const root = el.shadowRoot;
                       const rect = el.getBoundingClientRect();
-                      const controls = root ? Array.from(root.querySelectorAll('button,textarea,input,[contenteditable="true"]')).map(x => ({
+                      const controls = root ? Array.from(root.querySelectorAll('button,textarea,input,[contenteditable="true"],[role="textbox"]')).map(x => ({
                         tag:x.tagName.toLowerCase(), type:x.getAttribute('type') || '',
                         className:typeof x.className === 'string' ? x.className : '',
                         disabled:!!x.disabled, visible:!!(x.getClientRects().length)
                       })) : [];
+                      const inputs = controls.filter(x => ['textarea','input'].includes(x.tag) || x.className.includes('input') || x.className.includes('textbox'));
                       return {defined:true,shadowRoot:!!root,width:Math.round(rect.width),height:Math.round(rect.height),
-                        scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,controls,
-                        text:(root ? root.textContent : el.textContent || '').trim().slice(0,500)};
+                        scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,controls,inputs,
+                        sendButton:!!(root && root.querySelector('.chat-send-button')),
+                        text:(root ? root.textContent : el.textContent || '').trim().slice(0,200)};
                     }""")
                     if ask_facts["width"] < 100 or ask_facts["height"] < 100:
                         rows.append(finding(url, viewport, "ask-chat-frame-collapsed", "warning", str(ask_facts)))
                     if ask_facts["shadowRoot"] and not any(c["visible"] and not c["disabled"] for c in ask_facts["controls"]):
                         rows.append(finding(url, viewport, "ask-no-usable-controls", "warning", str(ask_facts)))
                     elif ask_facts["shadowRoot"]:
-                        rows.append(finding(url, viewport, "ask-component-ready", "ok", str(ask_facts)))
+                        rows.append(finding(url, viewport, "ask-component-ready", "ok",
+                                            f"frame={ask_facts['width']}x{ask_facts['height']}; inputs={ask_facts['inputs']}; send_button={ask_facts['sendButton']}"))
+                        ask_input = page.locator("chat-page-snippet").locator('textarea, input:not([type="hidden"]), [contenteditable="true"], [role="textbox"]').last
+                        send_button = page.locator("chat-page-snippet").locator(".chat-send-button")
+                        if await ask_input.count() == 0 or not await ask_input.is_visible():
+                            rows.append(finding(url, viewport, "ask-message-input-missing", "warning", str(ask_facts["inputs"])))
+                        elif await send_button.count() == 0 or not await send_button.is_visible() or not await send_button.is_enabled():
+                            rows.append(finding(url, viewport, "ask-send-control-unusable", "warning", "Send button missing, hidden, or disabled"))
+                        else:
+                            prompt = "Reply briefly: mobile chat diagnostic passed."
+                            before_text = await page.locator("chat-page-snippet").evaluate("el => el.shadowRoot.textContent || ''")
+                            baseline = len(before_text)
+                            await ask_input.fill(prompt)
+                            await send_button.click()
+                            try:
+                                await page.wait_for_function("""({prompt, baseline}) => {
+                                  const el = document.querySelector('chat-page-snippet');
+                                  const text = el && el.shadowRoot ? el.shadowRoot.textContent || '' : '';
+                                  return text.includes(prompt) && text.length > baseline + prompt.length + 5;
+                                }""", arg={"prompt": prompt, "baseline": baseline}, timeout=45000)
+                                rows.append(finding(url, viewport, "ask-message-response", "ok", "Prompt appeared and additional assistant text was rendered."))
+                            except Exception as exc:
+                                current_text = await page.locator("chat-page-snippet").evaluate("el => el.shadowRoot ? el.shadowRoot.textContent.slice(-500) : ''")
+                                rows.append(finding(url, viewport, "ask-message-response-timeout", "warning", f"{exc}; latest chat text={current_text!r}"))
+                            toggle = page.locator("chat-page-snippet").locator(".toggle-sidebar-button")
+                            sidebar = page.locator("chat-page-snippet").locator(".chat-sidebar")
+                            if await toggle.count() and await sidebar.count():
+                                before_class = await sidebar.get_attribute("class") or ""
+                                await toggle.click()
+                                after_class = await sidebar.get_attribute("class") or ""
+                                rows.append(finding(url, viewport, "ask-history-toggle", "ok" if before_class != after_class else "warning",
+                                                    f"before={before_class!r}; after={after_class!r}"))
+                            new_chat = page.locator("chat-page-snippet").locator(".new-chat-button")
+                            if await new_chat.count() and await new_chat.is_visible():
+                                await new_chat.click()
+                                try:
+                                    await page.wait_for_function("""prompt => {
+                                      const el = document.querySelector('chat-page-snippet');
+                                      const text = el && el.shadowRoot ? el.shadowRoot.textContent || '' : '';
+                                      return !text.includes(prompt);
+                                    }""", arg=prompt, timeout=5000)
+                                    rows.append(finding(url, viewport, "ask-new-chat", "ok", "New Chat cleared the test conversation."))
+                                except Exception:
+                                    rows.append(finding(url, viewport, "ask-new-chat", "warning", "New Chat did not clear the test conversation."))
                     else:
                         rows.append(finding(url, viewport, "ask-component-ready-shadow-closed", "info",
                                             "Custom element registered; shadow DOM is closed, so internal controls cannot be inspected by this audit."))
