@@ -1,5 +1,8 @@
 # Phase 9 — simple reversible integration plan (no cutover)
 
+> **Historical status (2026-12-01):** This phase-9 proposal is superseded by [Phase 10 — Build-time HTML migration plan](phase-10-build-time-html-migration-plan.md). The later Phase 10 workflow introduced an isolated Workers.dev staging Worker and has since recorded one successful integrated staging deployment and smoke test. Retain this document as the historical fail-closed switch design; use Phase 10 for the current implementation sequence and validation status. No production cutover is authorized.
+
+
 **Status: planning only. No staging Worker, no feature activation, no production cutover.** Supersedes the separate staging deployment proposal.
 
 ## Architecture
