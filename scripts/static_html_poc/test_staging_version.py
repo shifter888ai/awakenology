@@ -19,7 +19,7 @@ def deployment(version_id, percentage=100):
 
 
 class StagingVersionTests(unittest.TestCase):
-    def test_extracts_unwrapped_wranger_json(self):
+    def test_extracts_unwrapped_wrangler_json(self):
         self.assertEqual(active_version_id(deployment(PREVIOUS)), PREVIOUS)
 
     def test_extracts_cloudflare_api_envelope(self):
