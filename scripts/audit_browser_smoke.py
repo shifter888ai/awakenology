@@ -210,8 +210,11 @@ async def inspect_route(browser, url, semaphore, viewport, screenshot=False, int
                         rows.append(finding(url, viewport, "ask-chat-frame-collapsed", "warning", str(ask_facts)))
                     if ask_facts["shadowRoot"] and not any(c["visible"] and not c["disabled"] for c in ask_facts["controls"]):
                         rows.append(finding(url, viewport, "ask-no-usable-controls", "warning", str(ask_facts)))
-                    else:
+                    elif ask_facts["shadowRoot"]:
                         rows.append(finding(url, viewport, "ask-component-ready", "ok", str(ask_facts)))
+                    else:
+                        rows.append(finding(url, viewport, "ask-component-ready-shadow-closed", "info",
+                                            "Custom element registered; shadow DOM is closed, so internal controls cannot be inspected by this audit."))
                 except Exception as exc:
                     rows.append(finding(url, viewport, "ask-component-not-ready", "warning", str(exc)))
             for failure in sorted(set(service_failures)):
@@ -326,7 +329,7 @@ async def run(routes, workers, max_routes, screenshots):
                      for url in mobile_targets)
         results = await asyncio.gather(*tasks)
         await browser.close()
-    return [row for group in results for row in group], len(targets), len(mobile_targets)
+    return [row for group in results for row in group], len(desktop_targets), len(mobile_targets)
 
 def main():
     parser = argparse.ArgumentParser()
