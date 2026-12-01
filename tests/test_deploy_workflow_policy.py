@@ -20,7 +20,7 @@ class ProductionDeployApprovalPolicyTests(unittest.TestCase):
 
     def test_production_deploy_has_no_automatic_push_trigger(self):
         self.assertIn("workflow_dispatch:", self.source)
-        self.assertNotIn("\\n  push:", self.source)
+        self.assertNotIn("\n  push:", self.source)
 
     def test_deploy_requires_explicit_true_confirmation(self):
         self.assertIn("confirm_production_deploy:", self.source)
