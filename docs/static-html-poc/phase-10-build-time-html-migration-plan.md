@@ -151,3 +151,24 @@ Cloudflare documents that a Worker rollback creates a new 100%-traffic deploymen
 - The manual `confirm_staging_deploy=true` gate remains mandatory.
 
 The next operational action is still to run the staging workflow manually from current `main`. The GitHub connection used for this repository can inspect and manage PRs and read workflow results, but does not expose a workflow-dispatch action; therefore the manual dispatch must be initiated in GitHub Actions. After it completes, continue with the physical iOS Safari checklist. Production cutover remains separately gated and unauthorized.
+
+
+## Live Cloudflare route/domain isolation guard — 2026-12-01
+
+[PR #543](https://github.com/shifter888ai/awakenology/pull/543) is merged at `284963e662348a1e46058bcc0dd13f22d363f13e`. Before staging deployment, rollback, and restoration, the workflow now makes read-only Cloudflare API calls to verify the actual account-side Worker configuration:
+
+- The exact `awakenology-production-static-staging` Worker script exists exactly once.
+- Its attached custom Worker route list is empty.
+- The Worker Domains API reports no custom domains attached to that service.
+- Missing, duplicate, malformed, failed, or unexpectedly attached route/domain state blocks the corresponding deployment/rollback action.
+
+This closes the gap between the repository's Wrangler configuration and any out-of-band dashboard changes. The preflight uses GET requests only and the existing staging API token/account ID; it does not create, update, or delete Cloudflare resources. The check is deliberately executed only in the manually dispatched staging job, not in PR validation, because PR validation does not receive deployment secrets.
+
+- PR validation passed 79 unit/integration tests and 11 Worker integration-policy tests.
+- Build, Worker integration, Wrangler dry-run, full inventory, read-only runtime contracts, desktop/mobile Chromium parity, content integrity, sitemap parity, and Live SEO audit all passed.
+- All eight non-deployment PR checks passed; the staging deployment job was skipped as required.
+- Main revision after merge: `284963e662348a1e46058bcc0dd13f22d363f13e`.
+
+Cloudflare references: [List Worker Scripts](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/list/), [List Worker Domains](https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/list/), and [Wrangler rollback behavior](https://developers.cloudflare.com/workers/wrangler/commands/workers/).
+
+The next operational gate remains a manual run of the staging workflow from current `main` with `confirm_staging_deploy=true`. The actual Cloudflare preflight will run at that point. Production remains untouched and requires separate explicit authorization.
