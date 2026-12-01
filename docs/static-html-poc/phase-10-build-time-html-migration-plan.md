@@ -80,12 +80,12 @@ The integrated build has now completed one successful isolated staging deploymen
 - Validation and deployment jobs both passed. The post-deployment smoke checker passed all 35 assertions, including public HTML markers and single header/footer, Search/Ask page structure and noindex, robots/sitemap/assets, custom 404 behavior, public Editor/API denial, Contact denial, and the legacy AI Search redirect.
 - The subsequent PR #533 main-branch workflows all passed on `5e621182aa0e6948fd671c96aacecf960a50b05a`: Content Integrity Gate, Sitemap route parity, SEO metadata inventory, and Live SEO runtime audit. The SEO audit reports zero high-severity findings; seven lower-priority warnings remain for triage.
 
-### Remaining hard gates — not yet complete
+### Remaining hard gates — current status
 
-1. Redeploy the current main revision to isolated staging and rerun the integrated smoke suite. The existing successful staging version predates PR #533, although #533 changes only two Traditional Chinese `hreflang` URL values.
-2. Perform the required physical iOS Safari review, especially TC/ST followed by Dark/Light, plus representative navigation and Search/Ask checks. Chromium emulation is not a substitute.
-3. Record the known-good production Worker/configuration revision and complete an operational rollback rehearsal on isolated staging, followed by post-rollback smoke checks.
-4. Measure the actual Worker-invocation/performance difference only after a separately approved routing experiment; the current staging configuration still uses `run_worker_first: true`.
+1. **Latest-main isolated staging deployment and rollback rehearsal — prepared, not executed.** The successful staging deployment recorded above predates PRs #533, #535, #537, #538 and #539. Run the manual workflow from current `main`; it now performs deploy, smoke, rollback to the captured prior staging version, version-ID verification, smoke, conditional restoration, and final smoke. The workflow is fail-safe: if the new build fails its initial smoke test, it leaves the prior staging version active rather than restoring the failed build.
+2. **Physical iOS Safari — pending.** Use the checklist in `ios-safari-acceptance-checklist.md` on the final restored staging version. Required order: Traditional Chinese (TC), Simplified Chinese (ST), then Dark/Light checks in both variants. Chromium emulation does not satisfy this gate.
+3. **Production rollback baseline — not yet independently verified.** Before any production cutover, record the live production Worker version ID, deployment timestamp, and corresponding source/configuration revision from Cloudflare. The latest `worker.js` source commit in Git history is not proof of what is currently deployed. Do not infer the production rollback target from the isolated staging Worker.
+4. **Performance and Worker-invocation evidence — pending and not authorized.** The staging configuration still uses `run_worker_first: true`; static HTML generation alone does not reduce Worker invocations. Any routing experiment requires separate approval and measured before/after evidence.
 
 This record does not authorize production routing changes, production deployment, DNS/domain changes, secrets/OAuth changes, or cutover. Production remains untouched.
 
@@ -119,3 +119,23 @@ To execute it, manually run [Production static Worker integration and isolated s
 ## Physical iOS Safari acceptance
 
 The required device checklist is in [iOS Safari acceptance checklist](ios-safari-acceptance-checklist.md). It must be completed against the latest successful staging version after the workflow above finishes. Chromium desktop/mobile parity is useful but does not replace physical Safari testing.
+
+
+## Latest workflow safety update — 2026-12-01
+
+[PR #539](https://github.com/shifter888ai/awakenology/pull/539) is merged at `c5b453ed98e0b75b9c331faeca6778b2413ec126`. It hardens the staging rollback rehearsal before its first execution:
+
+- The previous staging version is rolled back even when deployment or the new build's initial smoke check fails, provided the previous version was captured.
+- Active version verification polls for up to 60 seconds rather than relying on one short delay.
+- Smoke checks retry during Cloudflare propagation.
+- The new version is restored only if its initial smoke test passed and the previous version was successfully reactivated and verified. A failed new build therefore leaves the prior staging version active.
+- PR validation passed 64 unit/integration tests, 9 Worker integration-policy tests, build and Wrangler dry-run, full inventory, read-only runtime contracts, desktop/mobile Chromium parity, content integrity, sitemap parity, and Live SEO audit. The staging deploy job was skipped as required for pull-request validation.
+
+Cloudflare documents that a Worker rollback creates a new 100%-traffic deployment and applies to the Worker's routes and domains. This workflow's config names only the isolated workers.dev staging Worker and has no custom routes; it does not target production. The actual rollback rehearsal still needs to be run against staging.
+
+## Current repository checkpoint
+
+- Main revision: `c5b453ed98e0b75b9c331faeca6778b2413ec126`.
+- PR #539 merged; all eight non-deployment checks passed. The isolated staging deployment check was correctly skipped.
+- Latest SEO audit remains at zero high-severity findings and four lower-priority warnings; 155 HTML pages and 2,465 local references checked, with zero broken/read errors; 100 live resources sampled, with zero failures; zero browser-smoke findings.
+- Production remains untouched. No production deployment, routes, domains, DNS, secrets, or OAuth changes were made.
