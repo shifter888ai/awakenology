@@ -18,6 +18,15 @@ class StagingVersionTests(unittest.TestCase):
     def test_extracts_wrangler_json_array(self):
         self.assertEqual(active_version_id([deployment(PREVIOUS)]), PREVIOUS)
 
+    def test_extracts_direct_deployments_status_response(self):
+        self.assertEqual(active_version_id(deployment(CURRENT)), CURRENT)
+
+    def test_extracts_cloudflare_envelope_with_direct_status_result(self):
+        self.assertEqual(
+            active_version_id({"success": True, "result": deployment(PREVIOUS)}),
+            PREVIOUS,
+        )
+
     def test_extracts_cloudflare_api_envelope_with_array_result(self):
         self.assertEqual(
             active_version_id({"success": True, "result": [deployment(CURRENT)]}),
