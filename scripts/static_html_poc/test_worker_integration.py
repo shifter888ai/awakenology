@@ -89,7 +89,7 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         deploy = self.workflow.index("id: deploy_staging")
         isolation_before_rollback = self.workflow.index("id: isolation_before_rollback")
         rollback = self.workflow.index("id: rollback_previous")
-        verify_previous = self.workflow.index("id: verify_previous")
+        verify_previous = self.workflow.index("id: verify_previous\n")
         smoke_previous = self.workflow.index("Smoke test rolled-back staging version")
         isolation_before_restore = self.workflow.index("id: isolation_before_restore")
         restore = self.workflow.index("id: restore_current")
