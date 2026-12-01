@@ -17,6 +17,7 @@ from playwright.async_api import async_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = "https://awakenology.space"
+UTILITY_ROUTES = [DOMAIN + "/search/", DOMAIN + "/ask/"]  # Standalone noindex routes; not present in sitemap.
 SITEMAP = DOMAIN + "/sitemap.xml"
 REPORT = ROOT / "browser-smoke-report.csv"
 SCREENSHOT_DIR = ROOT / "browser-smoke-screenshots"
@@ -122,12 +123,12 @@ async def inspect_route(browser, url, semaphore, viewport, screenshot=False, int
     async with semaphore:
         context = await browser.new_context(viewport=viewport, device_scale_factor=1)
         page = await context.new_page()
-        rows, console_errors, page_errors, failed_requests = [], [], [], []
+        rows, console_errors, page_errors, failed_requests, service_failures = [], [], [], [], []
         host = urlparse(url).netloc.lower()
         page.on("console", lambda msg: console_errors.append(msg.text[:400]) if msg.type == "error" else None)
         page.on("pageerror", lambda exc: page_errors.append(str(exc)[:400]))
-        page.on("requestfailed", lambda req: failed_requests.append(req.url) if urlparse(req.url).netloc.lower() == host else None)
-        page.on("response", lambda response: rows.append(finding(url, viewport, "same-host-http-error", str(response.status), response.url)) if urlparse(response.url).netloc.lower() == host and response.status >= 400 else None)
+        page.on("requestfailed", lambda req: failed_requests.append(req.url) if urlparse(req.url).netloc.lower() == host else (service_failures.append("request failed: " + req.url) if "search.ai.cloudflare.com" in urlparse(req.url).netloc.lower() else None))
+        page.on("response", lambda response: rows.append(finding(url, viewport, "same-host-http-error", str(response.status), response.url)) if urlparse(response.url).netloc.lower() == host and response.status >= 400 else (service_failures.append(f"HTTP {response.status}: {response.url}") if "search.ai.cloudflare.com" in urlparse(response.url).netloc.lower() and response.status >= 400 else None))
         try:
             response = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
             await page.wait_for_timeout(500)
@@ -165,6 +166,56 @@ async def inspect_route(browser, url, semaphore, viewport, screenshot=False, int
                 rows.append(finding(url, viewport, "javascript-exception", "warning", err))
             for err in sorted(set(console_errors)):
                 rows.append(finding(url, viewport, "console-error", "info", err))
+            # Search and Ask are standalone noindex routes, so sitemap sampling never reaches them.
+            # Exercise their actual client boot paths on both desktop and mobile.
+            utility_path = urlparse(url).path.rstrip("/")
+            if interactions and utility_path == "/search":
+                search_input = page.locator("#search-query")
+                search_form = page.locator("#search-form")
+                if not await search_input.is_visible() or not await search_form.is_visible():
+                    rows.append(finding(url, viewport, "search-form-not-visible", "warning", "Search form/input is missing or not visible"))
+                else:
+                    await search_input.fill("Awakenology")
+                    await search_form.evaluate("(form) => form.requestSubmit()")
+                    try:
+                        await page.wait_for_function("""() => {
+                          const s = document.querySelector('#search-status');
+                          return s && s.textContent.trim() && s.textContent.trim() !== 'Searching…';
+                        }""", timeout=25000)
+                        search_status = (await page.locator("#search-status").inner_text()).strip()
+                        result_count = await page.locator("#search-results .result").count()
+                        rows.append(finding(url, viewport, "search-submit-result", "ok" if result_count > 0 else "info",
+                                            f"status={search_status!r}; rendered_results={result_count}"))
+                        if "could not be completed" in search_status.lower():
+                            rows.append(finding(url, viewport, "search-service-request-failed", "warning", search_status))
+                    except Exception as exc:
+                        rows.append(finding(url, viewport, "search-submit-timeout", "warning", str(exc)))
+            elif interactions and utility_path == "/ask":
+                try:
+                    await page.wait_for_function("customElements.get('chat-page-snippet') !== undefined", timeout=20000)
+                    await page.wait_for_timeout(1200)
+                    ask_facts = await page.locator("chat-page-snippet").evaluate("""el => {
+                      const root = el.shadowRoot;
+                      const rect = el.getBoundingClientRect();
+                      const controls = root ? Array.from(root.querySelectorAll('button,textarea,input,[contenteditable="true"]')).map(x => ({
+                        tag:x.tagName.toLowerCase(), type:x.getAttribute('type') || '',
+                        className:typeof x.className === 'string' ? x.className : '',
+                        disabled:!!x.disabled, visible:!!(x.getClientRects().length)
+                      })) : [];
+                      return {defined:true,shadowRoot:!!root,width:Math.round(rect.width),height:Math.round(rect.height),
+                        scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,controls,
+                        text:(root ? root.textContent : el.textContent || '').trim().slice(0,500)};
+                    }""")
+                    if ask_facts["width"] < 100 or ask_facts["height"] < 100:
+                        rows.append(finding(url, viewport, "ask-chat-frame-collapsed", "warning", str(ask_facts)))
+                    if ask_facts["shadowRoot"] and not any(c["visible"] and not c["disabled"] for c in ask_facts["controls"]):
+                        rows.append(finding(url, viewport, "ask-no-usable-controls", "warning", str(ask_facts)))
+                    else:
+                        rows.append(finding(url, viewport, "ask-component-ready", "ok", str(ask_facts)))
+                except Exception as exc:
+                    rows.append(finding(url, viewport, "ask-component-not-ready", "warning", str(exc)))
+            for failure in sorted(set(service_failures)):
+                rows.append(finding(url, viewport, "cloudflare-ai-search-service-error", "warning", failure))
             if screenshot:
                 SCREENSHOT_DIR.mkdir(exist_ok=True)
                 slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", urlparse(url).path.strip("/") or "home")[:70]
@@ -264,10 +315,11 @@ async def run(routes, workers, max_routes, screenshots):
         browser = await p.chromium.launch()
         semaphore = asyncio.Semaphore(max(1, min(workers, 8)))
         targets = select_mobile_routes(routes, max_routes) if max_routes else routes
-        mobile_targets = list(dict.fromkeys(select_mobile_routes(targets, 12) + select_chinese_interaction_routes(routes, 2)))
+        desktop_targets = list(dict.fromkeys(targets + UTILITY_ROUTES))
+        mobile_targets = list(dict.fromkeys(select_mobile_routes(targets, 12) + select_chinese_interaction_routes(routes, 2) + UTILITY_ROUTES))
         tasks = [inspect_route(browser, url, semaphore, DESKTOP_VIEWPORT,
-                               screenshot=screenshots and url == DOMAIN + "/", interactions=False)
-                 for url in targets]
+                               screenshot=screenshots and url == DOMAIN + "/", interactions=url in UTILITY_ROUTES)
+                 for url in desktop_targets]
         tasks.extend(inspect_route(browser, url, semaphore, MOBILE_VIEWPORT,
                                    screenshot=screenshots and (url == DOMAIN + "/" or route_language(url) in {"en","ja","zh"}),
                                    interactions=True)
