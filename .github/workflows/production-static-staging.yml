@@ -82,6 +82,7 @@ jobs:
         run: python scripts/static_html_poc/run_staging_smoke.py
       - name: Deploy to isolated workers.dev staging only
         id: deploy_staging
+        if: steps.preflight_previous.outcome == 'success'
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
