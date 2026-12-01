@@ -71,6 +71,7 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
     def test_live_cloudflare_route_isolation_is_checked_before_each_deployment(self):
         self.assertIn("check_staging_isolation.py", self.workflow)
         self.assertIn("isolation_before_deploy", self.workflow)
+        self.assertIn("isolation_before_candidate_deploy", self.workflow)
         self.assertIn("isolation_before_rollback", self.workflow)
         self.assertIn("isolation_before_restore", self.workflow)
         self.assertIn("steps.isolation_before_rollback.outcome == 'success'", self.workflow)
@@ -81,6 +82,20 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         self.assertIn("concurrency:", deploy_job)
         self.assertIn("group: awakenology-isolated-staging-deploy", deploy_job)
         self.assertIn("cancel-in-progress: false", deploy_job)
+
+    def test_rollback_targets_a_freshly_verified_healthy_baseline(self):
+        baseline_deploy = self.workflow.index("Deploy known-good baseline to isolated workers.dev staging")
+        capture_baseline = self.workflow.index("Capture known-good isolated staging version")
+        smoke_baseline = self.workflow.index("Smoke test known-good baseline before candidate deployment")
+        isolation_candidate = self.workflow.index("Verify staging isolation before candidate deployment")
+        deploy_candidate = self.workflow.index("Deploy candidate to isolated workers.dev staging only")
+        smoke_candidate = self.workflow.index("Verify integrated staging routes and security boundaries")
+
+        self.assertLess(baseline_deploy, capture_baseline)
+        self.assertLess(capture_baseline, smoke_baseline)
+        self.assertLess(smoke_baseline, isolation_candidate)
+        self.assertLess(isolation_candidate, deploy_candidate)
+        self.assertLess(deploy_candidate, smoke_candidate)
 
     def test_staging_rollback_rehearsal_is_fail_safe(self):
         rollback = self.workflow.index("id: rollback_previous")
