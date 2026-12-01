@@ -34,5 +34,20 @@ This document extends `docs/static-html-migration-review.md`. It authorizes no m
 ## Hard stops
 Any article content/markup/image loss; changed SEO/noindex; route, Editor/Generator, Search/Ask regression; absent report; failed check; or rollback uncertainty blocks cutover. Do not relax gates merely to pass.
 
-## Current decision
-Documentation and implementation planning only. No production deployment authorized.
+## Latest isolated staging rollback rehearsal — 2026-12-01
+
+Manual workflow run [#46622581446](https://github.com/shifter888ai/awakenology/actions/runs/46622581446) deployed the production-shaped build to the separate `awakenology-production-static-staging` Worker.
+
+- The pre-deploy staging version was `0180ef28-32a2-4ba5-98d1-064021417d86`.
+- The new build deployed as `b94ba2d0-37ce-447a-ad2d-f20956806554`; its integrated route/security smoke checks passed.
+- Wrangler successfully rolled back to the pre-deploy version and the deployment-status check confirmed it was active. Its root route then failed the smoke check after six attempts: `GET /` returned HTTP 307 with `Location: /` and no HTML content type.
+- The workflow restored `b94ba2d0-37ce-447a-ad2d-f20956806554`, confirmed it was active, and the restored build passed the full staging smoke check.
+- The workflow is correctly marked failed because the rollback target did not pass. The tested current build was restored successfully; this is not a production deployment.
+
+The failure exposed a missing guard: the workflow captured the pre-deploy version without first proving that it was a healthy rollback target. The follow-up change adds a pre-deploy version-identity check and staging smoke preflight. A failed preflight blocks the new deployment and prevents cleanup steps from rolling back to an unverified baseline. After a rollback attempt, restoration of a smoke-passing tested build is no longer dependent on the rollback target's smoke result, provided the staging-isolation check passes.
+
+## Current decision — 2026-12-01
+
+The production-shaped static HTML path is integrated with the existing Worker and has passed the current-build staging route/security smoke checks. The rollback rehearsal is not yet green because the older pre-deploy staging version returned a root self-redirect. Re-run the manual staging rehearsal only after the preflight guard is reviewed and merged.
+
+No production cutover, production deployment, DNS change, production Worker activation, or original article content change is authorized by this readiness record.
