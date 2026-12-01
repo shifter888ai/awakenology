@@ -88,3 +88,15 @@ The integrated build has now completed one successful isolated staging deploymen
 4. Measure the actual Worker-invocation/performance difference only after a separately approved routing experiment; the current staging configuration still uses `run_worker_first: true`.
 
 This record does not authorize production routing changes, production deployment, DNS/domain changes, secrets/OAuth changes, or cutover. Production remains untouched.
+
+
+## Latest validation update — 2026-12-01
+
+After the initial staging record above:
+
+- PR #535 merged three current-main accessibility fixes: two empty duplicate anchors removed from the Links page; 34 decorative Roswell divider images marked with empty alt text and the email at-sign image given `alt="@"`; ten Japanese SoC subsection headings corrected from `h4` to `h3` while retaining their existing visual size and spacing.
+- The PR's four checks passed: Content Integrity Gate, full inventory, sitemap parity, and Live SEO runtime audit.
+- Current main is `9c0923b8b022876834a41e39571453e1cc9092f0`. Its four push workflows all passed.
+- Live SEO audit [#46567630409](https://github.com/shifter888ai/awakenology/actions/runs/46567630409) passed: 155 HTML pages scanned; 2,465 local references checked with zero broken/read errors; 100 live resources sampled (98 pass, 2 redirects, 0 failures); 0 browser-smoke findings; 12 rendered-accessibility routes sampled with 2 findings. Consolidated audit: **0 high-severity findings and 4 lower-priority warnings**, down from 7 warnings before PR #535.
+
+The remaining acceptance gates listed above are unchanged. In particular, the successful staging deployment still predates PR #533 and PR #535; current main must be redeployed to isolated staging before staging acceptance is considered current. Physical iOS Safari and an operational staging rollback rehearsal remain outstanding.
