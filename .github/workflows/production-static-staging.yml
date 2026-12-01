@@ -54,6 +54,14 @@ jobs:
       - run: python -m pip install beautifulsoup4
       - name: Rebuild production-shaped artifact
         run: python scripts/static_html_poc/build_production.py
+      - name: Capture known-good isolated staging version
+        id: previous
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4.159.0 deployments list --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-before.json"
+          python scripts/static_html_poc/staging_version.py capture "$RUNNER_TEMP/staging-before.json" >> "$GITHUB_OUTPUT"
       - name: Deploy to isolated workers.dev staging only
         uses: cloudflare/wrangler-action@v4
         with:
@@ -61,7 +69,58 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: '4.159.0'
           command: deploy --config wrangler.production-staging.jsonc
+      - name: Capture deployed staging version for rollback restoration
+        id: deployed
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4.159.0 deployments list --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-deployed.json"
+          python scripts/static_html_poc/staging_version.py capture "$RUNNER_TEMP/staging-deployed.json" >> "$GITHUB_OUTPUT"
       - name: Verify integrated staging routes and security boundaries
+        id: smoke_current
+        env:
+          AWAKENOLOGY_STATIC_STAGING_URL: https://awakenology-production-static-staging.shifter888.workers.dev
+        run: python scripts/static_html_poc/check_production_staging.py
+      - name: Roll back to the previous isolated staging version
+        id: rollback_previous
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.159.0 rollback "${{ steps.previous.outputs.version_id }}" --config wrangler.production-staging.jsonc --message "Staging rollback rehearsal: restore the pre-deploy version"
+      - name: Verify previous staging version is active
+        id: verify_previous
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          sleep 8
+          npx --yes wrangler@4.159.0 deployments list --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-rolled-back.json"
+          python scripts/static_html_poc/staging_version.py verify "$RUNNER_TEMP/staging-rolled-back.json" "${{ steps.previous.outputs.version_id }}"
+      - name: Smoke test rolled-back staging version
+        if: steps.verify_previous.outcome == 'success'
+        env:
+          AWAKENOLOGY_STATIC_STAGING_URL: https://awakenology-production-static-staging.shifter888.workers.dev
+        run: python scripts/static_html_poc/check_production_staging.py
+      - name: Restore the newly tested staging version after rollback rehearsal
+        id: restore_current
+        if: always() && steps.deployed.outputs.version_id != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.159.0 rollback "${{ steps.deployed.outputs.version_id }}" --config wrangler.production-staging.jsonc --message "Restore the current integrated staging build after rollback rehearsal"
+      - name: Verify current staging version is restored
+        id: verify_current
+        if: always() && steps.restore_current.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          sleep 8
+          npx --yes wrangler@4.159.0 deployments list --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-restored.json"
+          python scripts/static_html_poc/staging_version.py verify "$RUNNER_TEMP/staging-restored.json" "${{ steps.deployed.outputs.version_id }}"
+      - name: Smoke test restored current staging version
+        if: always() && steps.verify_current.outcome == 'success'
         env:
           AWAKENOLOGY_STATIC_STAGING_URL: https://awakenology-production-static-staging.shifter888.workers.dev
         run: python scripts/static_html_poc/check_production_staging.py
