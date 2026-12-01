@@ -70,6 +70,45 @@ class StagingIsolationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "scripts response is not successful"):
             validate_isolation({"success": False, "result": []}, payload([]), WORKER)
 
+
+    def test_list_all_follows_cloudflare_pagination_metadata(self):
+        from unittest.mock import call, patch
+        from check_staging_isolation import list_all
+
+        first = {"id": "first"}
+        second = {"id": "second"}
+        with patch("check_staging_isolation.api_get", side_effect=[
+            {"success": True, "result": [first], "result_info": {"total_pages": 2}},
+            {"success": True, "result": [second], "result_info": {"total_pages": 2}},
+        ]) as api:
+            self.assertEqual(list_all("/scripts", "token"), [first, second])
+        self.assertEqual(api.call_args_list, [
+            call("/scripts", {"page": 1, "per_page": 1000}, "token"),
+            call("/scripts", {"page": 2, "per_page": 1000}, "token"),
+        ])
+
+    def test_list_all_stops_on_short_page_without_pagination_metadata(self):
+        from unittest.mock import patch
+        from check_staging_isolation import list_all
+
+        with patch("check_staging_isolation.api_get", return_value={
+            "success": True,
+            "result": [{"id": "only"}],
+        }) as api:
+            self.assertEqual(list_all("/domains", "token", service=WORKER), [{"id": "only"}])
+        api.assert_called_once()
+
+    def test_list_all_rejects_malformed_cloudflare_collection(self):
+        from unittest.mock import patch
+        from check_staging_isolation import list_all
+
+        with patch("check_staging_isolation.api_get", return_value={
+            "success": True,
+            "result": {},
+        }):
+            with self.assertRaisesRegex(RuntimeError, "malformed collection"):
+                list_all("/scripts", "token")
+
     def test_rejects_malformed_collection(self):
         with self.assertRaisesRegex(ValueError, "invalid result collection"):
             validate_isolation(payload({}), payload([]), WORKER)
