@@ -67,3 +67,24 @@ Before production activation, require:
 ## Scope of this planning change
 
 This document records the current implementation findings and safe sequence only. It does not modify `worker.js`, `wrangler.jsonc`, public HTML, deployment workflows, DNS, routes, secrets, or production behavior. No merge or deployment is authorized by this document.
+
+
+## Validation record — 2026-12-01
+
+The integrated build has now completed one successful isolated staging deployment and smoke-test run:
+
+- Main revision tested: `4ffc6d5c81194d49ab21781588e3cb40510971ca` (after the staging smoke-check repair in PR #532; before the two-file hreflang-only PR #533).
+- Workflow: [Production static Worker integration and isolated staging #46490298230](https://github.com/shifter888ai/awakenology/actions/runs/46490298230).
+- Build: 144 transformed public HTML pages, 4 authenticated Editor files, 368 public/control assets; 517 files total; build SHA-256 `a1e31dd01881d0ff159cf68e42f7a8b25b0138b97d9d96ff90ca4eb67f7bb78e`.
+- Isolated staging Worker version: `b0893e22-f351-41a0-bdbc-d50033096aae` at `https://awakenology-production-static-staging.shifter888.workers.dev`.
+- Validation and deployment jobs both passed. The post-deployment smoke checker passed all 35 assertions, including public HTML markers and single header/footer, Search/Ask page structure and noindex, robots/sitemap/assets, custom 404 behavior, public Editor/API denial, Contact denial, and the legacy AI Search redirect.
+- The subsequent PR #533 main-branch workflows all passed on `5e621182aa0e6948fd671c96aacecf960a50b05a`: Content Integrity Gate, Sitemap route parity, SEO metadata inventory, and Live SEO runtime audit. The SEO audit reports zero high-severity findings; seven lower-priority warnings remain for triage.
+
+### Remaining hard gates — not yet complete
+
+1. Redeploy the current main revision to isolated staging and rerun the integrated smoke suite. The existing successful staging version predates PR #533, although #533 changes only two Traditional Chinese `hreflang` URL values.
+2. Perform the required physical iOS Safari review, especially TC/ST followed by Dark/Light, plus representative navigation and Search/Ask checks. Chromium emulation is not a substitute.
+3. Record the known-good production Worker/configuration revision and complete an operational rollback rehearsal on isolated staging, followed by post-rollback smoke checks.
+4. Measure the actual Worker-invocation/performance difference only after a separately approved routing experiment; the current staging configuration still uses `run_worker_first: true`.
+
+This record does not authorize production routing changes, production deployment, DNS/domain changes, secrets/OAuth changes, or cutover. Production remains untouched.
