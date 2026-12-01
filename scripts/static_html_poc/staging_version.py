@@ -12,21 +12,30 @@ _UUID = re.compile(
 )
 
 
+def _deployment_list(payload):
+    """Normalize Wrangler's JSON array and Cloudflare API envelope shapes."""
+    if isinstance(payload, list):
+        deployments = payload
+    elif isinstance(payload, dict):
+        result = payload.get("result")
+        if isinstance(result, (dict, list)):
+            payload = result
+        deployments = payload if isinstance(payload, list) else payload.get("deployments")
+    else:
+        raise ValueError("Deployment listing must be a JSON object or array")
+
+    if not isinstance(deployments, list) or not deployments:
+        raise ValueError("No staging deployments were returned")
+    return deployments
+
+
 def active_version_id(payload):
     """Return the sole 100%-traffic version in the newest deployment.
 
-    Wrangler's --json output may expose the API result directly or retain the
-    Cloudflare API envelope. Fail closed for empty, split, or malformed state.
+    Wrangler v4 --json emits a deployment array. Cloudflare API envelopes and
+    the older object form are also accepted. Fail closed for ambiguous state.
     """
-    if not isinstance(payload, dict):
-        raise ValueError("Deployment listing must be a JSON object")
-
-    if isinstance(payload.get("result"), dict):
-        payload = payload["result"]
-
-    deployments = payload.get("deployments")
-    if not isinstance(deployments, list) or not deployments:
-        raise ValueError("No staging deployments were returned")
+    deployments = _deployment_list(payload)
 
     latest = deployments[0]
     if not isinstance(latest, dict):
