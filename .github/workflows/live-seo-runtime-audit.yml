@@ -43,7 +43,7 @@ jobs:
       - name: Install browser audit dependencies
         run: |
           python3 -m pip install playwright pytest
-          python3 -m playwright install --with-deps chromium
+          python3 -m playwright install --with-deps chromium webkit
       - name: Compile audit scripts and run parser tests
         if: always()
         run: |
@@ -90,6 +90,9 @@ jobs:
           else
             python3 scripts/audit_browser_smoke.py --max-routes 6 --screenshots
           fi
+          # WebKit is included as an iPhone-Safari-relevant compatibility check.
+          # Keep this focused on the homepage plus the two standalone utility routes.
+          python3 scripts/audit_browser_smoke.py --browser webkit --max-routes 1 --report browser-smoke-webkit-report.csv
       - name: Audit rendered accessibility and keyboard focus
         if: always()
         env:
@@ -117,6 +120,7 @@ jobs:
             audit-issue-register.csv
             audit-summary.md
             browser-smoke-report.csv
+            browser-smoke-webkit-report.csv
             browser-accessibility-report.csv
             browser-smoke-screenshots/*.png
           if-no-files-found: warn
