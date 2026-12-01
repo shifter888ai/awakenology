@@ -67,6 +67,15 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
 
 
 
+
+    def test_live_cloudflare_route_isolation_is_checked_before_each_deployment(self):
+        self.assertIn("check_staging_isolation.py", self.workflow)
+        self.assertIn("isolation_before_deploy", self.workflow)
+        self.assertIn("isolation_before_rollback", self.workflow)
+        self.assertIn("isolation_before_restore", self.workflow)
+        self.assertIn("steps.isolation_before_rollback.outcome == 'success'", self.workflow)
+        self.assertIn("steps.isolation_before_restore.outcome == 'success'", self.workflow)
+
     def test_isolated_staging_deployments_are_serialized(self):
         deploy_job = self.workflow.split("  deploy-staging:", 1)[1]
         self.assertIn("concurrency:", deploy_job)
