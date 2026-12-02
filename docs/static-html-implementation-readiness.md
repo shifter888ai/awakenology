@@ -36,3 +36,24 @@ Any article content/markup/image loss; changed SEO/noindex; route, Editor/Genera
 
 ## Current decision
 Documentation and implementation planning only. No production deployment authorized.
+
+
+## Rollback baseline preflight correction — 2026-12-02
+
+A review of the first rollback-preflight revision found that it still deployed a new known-good baseline before capturing and smoke-testing the version called the pre-deploy baseline. That sequence replaced the existing staging version before validating it, so it did not prove that the actual rollback target was healthy.
+
+The corrected follow-up removes that initial deployment. It now:
+
+1. Verifies the isolated staging Worker has no custom routes or custom domains.
+2. Captures the currently active staging version without replacing it.
+3. Confirms that exact version is still active.
+4. Runs the bounded staging smoke suite against that existing version.
+5. Deploys a candidate only if the existing baseline preflight and isolation checks pass.
+6. Allows rollback cleanup only after the preflight succeeded and a candidate deployment was attempted.
+7. Restores a smoke-passing candidate after a rollback attempt when staging isolation remains verified, even if the rollback target's post-rollback smoke check fails.
+
+The earlier PR #547 branch is now 9 commits behind main and retains the baseline-deployment ordering described above. It should not be merged as-is. The corrected implementation is being proposed separately against current main; all deployment actions remain manual and require explicit approval.
+
+## Current decision — 2026-12-02
+
+The integrated static HTML implementation remains a staging candidate only. The current staging Worker has not been redeployed as part of this correction. The next required evidence is a manually authorized staging rehearsal using the corrected preflight sequence, followed by route/security smoke checks and a successful restore. No production cutover, production deployment, DNS change, production Worker activation, or original article content change is authorized.
