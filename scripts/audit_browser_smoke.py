@@ -17,6 +17,7 @@ from playwright.async_api import async_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = "https://awakenology.space"
+UTILITY_ROUTES = [DOMAIN + "/search/", DOMAIN + "/ask/"]  # Standalone noindex routes; not present in sitemap.
 SITEMAP = DOMAIN + "/sitemap.xml"
 REPORT = ROOT / "browser-smoke-report.csv"
 SCREENSHOT_DIR = ROOT / "browser-smoke-screenshots"
@@ -122,12 +123,12 @@ async def inspect_route(browser, url, semaphore, viewport, screenshot=False, int
     async with semaphore:
         context = await browser.new_context(viewport=viewport, device_scale_factor=1)
         page = await context.new_page()
-        rows, console_errors, page_errors, failed_requests = [], [], [], []
+        rows, console_errors, page_errors, failed_requests, service_failures = [], [], [], [], []
         host = urlparse(url).netloc.lower()
         page.on("console", lambda msg: console_errors.append(msg.text[:400]) if msg.type == "error" else None)
         page.on("pageerror", lambda exc: page_errors.append(str(exc)[:400]))
-        page.on("requestfailed", lambda req: failed_requests.append(req.url) if urlparse(req.url).netloc.lower() == host else None)
-        page.on("response", lambda response: rows.append(finding(url, viewport, "same-host-http-error", str(response.status), response.url)) if urlparse(response.url).netloc.lower() == host and response.status >= 400 else None)
+        page.on("requestfailed", lambda req: failed_requests.append(req.url) if urlparse(req.url).netloc.lower() == host else (service_failures.append("request failed: " + req.url) if "search.ai.cloudflare.com" in urlparse(req.url).netloc.lower() else None))
+        page.on("response", lambda response: rows.append(finding(url, viewport, "same-host-http-error", str(response.status), response.url)) if urlparse(response.url).netloc.lower() == host and response.status >= 400 else (service_failures.append(f"HTTP {response.status}: {response.url}") if "search.ai.cloudflare.com" in urlparse(response.url).netloc.lower() and response.status >= 400 else None))
         try:
             response = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
             await page.wait_for_timeout(500)
@@ -165,6 +166,104 @@ async def inspect_route(browser, url, semaphore, viewport, screenshot=False, int
                 rows.append(finding(url, viewport, "javascript-exception", "warning", err))
             for err in sorted(set(console_errors)):
                 rows.append(finding(url, viewport, "console-error", "info", err))
+            # Search and Ask are standalone noindex routes, so sitemap sampling never reaches them.
+            # Exercise their actual client boot paths on both desktop and mobile.
+            utility_path = urlparse(url).path.rstrip("/")
+            if interactions and utility_path == "/search":
+                search_input = page.locator("#search-query")
+                search_form = page.locator("#search-form")
+                if not await search_input.is_visible() or not await search_form.is_visible():
+                    rows.append(finding(url, viewport, "search-form-not-visible", "warning", "Search form/input is missing or not visible"))
+                else:
+                    await search_input.fill("Awakenology")
+                    await search_form.evaluate("(form) => form.requestSubmit()")
+                    try:
+                        await page.wait_for_function("""() => {
+                          const s = document.querySelector('#search-status');
+                          return s && s.textContent.trim() && s.textContent.trim() !== 'Searching…';
+                        }""", timeout=25000)
+                        search_status = (await page.locator("#search-status").inner_text()).strip()
+                        result_count = await page.locator("#search-results .result").count()
+                        rows.append(finding(url, viewport, "search-submit-result", "ok" if result_count > 0 else "info",
+                                            f"status={search_status!r}; rendered_results={result_count}"))
+                        if "could not be completed" in search_status.lower():
+                            rows.append(finding(url, viewport, "search-service-request-failed", "warning", search_status))
+                    except Exception as exc:
+                        rows.append(finding(url, viewport, "search-submit-timeout", "warning", str(exc)))
+            elif interactions and utility_path == "/ask":
+                try:
+                    await page.wait_for_function("customElements.get('chat-page-snippet') !== undefined", timeout=20000)
+                    await page.wait_for_timeout(1200)
+                    ask_facts = await page.locator("chat-page-snippet").evaluate("""el => {
+                      const root = el.shadowRoot;
+                      const rect = el.getBoundingClientRect();
+                      const controls = root ? Array.from(root.querySelectorAll('button,textarea,input,[contenteditable="true"],[role="textbox"]')).map(x => ({
+                        tag:x.tagName.toLowerCase(), type:x.getAttribute('type') || '',
+                        className:typeof x.className === 'string' ? x.className : '',
+                        disabled:!!x.disabled, visible:!!(x.getClientRects().length)
+                      })) : [];
+                      const inputs = controls.filter(x => ['textarea','input'].includes(x.tag) || x.className.includes('input') || x.className.includes('textbox'));
+                      return {defined:true,shadowRoot:!!root,width:Math.round(rect.width),height:Math.round(rect.height),
+                        scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,controls,inputs,
+                        sendButton:!!(root && root.querySelector('.chat-send-button')),
+                        text:(root ? root.textContent : el.textContent || '').trim().slice(0,200)};
+                    }""")
+                    if ask_facts["width"] < 100 or ask_facts["height"] < 100:
+                        rows.append(finding(url, viewport, "ask-chat-frame-collapsed", "warning", str(ask_facts)))
+                    if ask_facts["shadowRoot"] and not any(c["visible"] and not c["disabled"] for c in ask_facts["controls"]):
+                        rows.append(finding(url, viewport, "ask-no-usable-controls", "warning", str(ask_facts)))
+                    elif ask_facts["shadowRoot"]:
+                        rows.append(finding(url, viewport, "ask-component-ready", "ok",
+                                            f"frame={ask_facts['width']}x{ask_facts['height']}; inputs={ask_facts['inputs']}; send_button={ask_facts['sendButton']}"))
+                        ask_input = page.locator("chat-page-snippet").locator('textarea, input:not([type="hidden"]), [contenteditable="true"], [role="textbox"]').last
+                        send_button = page.locator("chat-page-snippet").locator(".chat-send-button")
+                        if await ask_input.count() == 0 or not await ask_input.is_visible():
+                            rows.append(finding(url, viewport, "ask-message-input-missing", "warning", str(ask_facts["inputs"])))
+                        elif await send_button.count() == 0 or not await send_button.is_visible() or not await send_button.is_enabled():
+                            rows.append(finding(url, viewport, "ask-send-control-unusable", "warning", "Send button missing, hidden, or disabled"))
+                        else:
+                            prompt = "Reply briefly: mobile chat diagnostic passed."
+                            before_text = await page.locator("chat-page-snippet").evaluate("el => el.shadowRoot.textContent || ''")
+                            baseline = len(before_text)
+                            await ask_input.fill(prompt)
+                            await send_button.click()
+                            try:
+                                await page.wait_for_function("""({prompt, baseline}) => {
+                                  const el = document.querySelector('chat-page-snippet');
+                                  const text = el && el.shadowRoot ? el.shadowRoot.textContent || '' : '';
+                                  return text.includes(prompt) && text.length > baseline + prompt.length + 5;
+                                }""", arg={"prompt": prompt, "baseline": baseline}, timeout=45000)
+                                rows.append(finding(url, viewport, "ask-message-response", "ok", "Prompt appeared and additional assistant text was rendered."))
+                            except Exception as exc:
+                                current_text = await page.locator("chat-page-snippet").evaluate("el => el.shadowRoot ? el.shadowRoot.textContent.slice(-500) : ''")
+                                rows.append(finding(url, viewport, "ask-message-response-timeout", "warning", f"{exc}; latest chat text={current_text!r}"))
+                            toggle = page.locator("chat-page-snippet").locator(".toggle-sidebar-button")
+                            sidebar = page.locator("chat-page-snippet").locator(".chat-sidebar")
+                            if await toggle.count() and await sidebar.count():
+                                before_class = await sidebar.get_attribute("class") or ""
+                                await toggle.click()
+                                after_class = await sidebar.get_attribute("class") or ""
+                                rows.append(finding(url, viewport, "ask-history-toggle", "ok" if before_class != after_class else "warning",
+                                                    f"before={before_class!r}; after={after_class!r}"))
+                            new_chat = page.locator("chat-page-snippet").locator(".new-chat-button")
+                            if await new_chat.count() and await new_chat.is_visible():
+                                await new_chat.click()
+                                try:
+                                    await page.wait_for_function("""prompt => {
+                                      const el = document.querySelector('chat-page-snippet');
+                                      const text = el && el.shadowRoot ? el.shadowRoot.textContent || '' : '';
+                                      return !text.includes(prompt);
+                                    }""", arg=prompt, timeout=5000)
+                                    rows.append(finding(url, viewport, "ask-new-chat", "ok", "New Chat cleared the test conversation."))
+                                except Exception:
+                                    rows.append(finding(url, viewport, "ask-new-chat", "warning", "New Chat did not clear the test conversation."))
+                    else:
+                        rows.append(finding(url, viewport, "ask-component-ready-shadow-closed", "info",
+                                            "Custom element registered; shadow DOM is closed, so internal controls cannot be inspected by this audit."))
+                except Exception as exc:
+                    rows.append(finding(url, viewport, "ask-component-not-ready", "warning", str(exc)))
+            for failure in sorted(set(service_failures)):
+                rows.append(finding(url, viewport, "cloudflare-ai-search-service-error", "warning", failure))
             if screenshot:
                 SCREENSHOT_DIR.mkdir(exist_ok=True)
                 slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", urlparse(url).path.strip("/") or "home")[:70]
@@ -259,35 +358,40 @@ async def inspect_route(browser, url, semaphore, viewport, screenshot=False, int
             await context.close()
         return rows
 
-async def run(routes, workers, max_routes, screenshots):
+async def run(routes, workers, max_routes, screenshots, browser_name='chromium'):
     async with async_playwright() as p:
-        browser = await p.chromium.launch()
+        browser_type = getattr(p, browser_name)
+        browser = await browser_type.launch()
         semaphore = asyncio.Semaphore(max(1, min(workers, 8)))
         targets = select_mobile_routes(routes, max_routes) if max_routes else routes
-        mobile_targets = list(dict.fromkeys(select_mobile_routes(targets, 12) + select_chinese_interaction_routes(routes, 2)))
+        desktop_targets = list(dict.fromkeys(targets + UTILITY_ROUTES))
+        mobile_targets = list(dict.fromkeys(select_mobile_routes(targets, 12) + select_chinese_interaction_routes(routes, 2) + UTILITY_ROUTES))
         tasks = [inspect_route(browser, url, semaphore, DESKTOP_VIEWPORT,
-                               screenshot=screenshots and url == DOMAIN + "/", interactions=False)
-                 for url in targets]
+                               screenshot=screenshots and url == DOMAIN + "/", interactions=url in UTILITY_ROUTES)
+                 for url in desktop_targets]
         tasks.extend(inspect_route(browser, url, semaphore, MOBILE_VIEWPORT,
                                    screenshot=screenshots and (url == DOMAIN + "/" or route_language(url) in {"en","ja","zh"}),
                                    interactions=True)
                      for url in mobile_targets)
         results = await asyncio.gather(*tasks)
         await browser.close()
-    return [row for group in results for row in group], len(targets), len(mobile_targets)
+    return [row for group in results for row in group], len(desktop_targets), len(mobile_targets)
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--max-routes", type=int, default=0, help="optional route cap for local smoke tests")
     parser.add_argument("--screenshots", action="store_true", help="save homepage and representative mobile screenshots")
+    parser.add_argument("--browser", choices=("chromium", "webkit"), default="chromium", help="browser engine for runtime checks")
+    parser.add_argument("--report", default="browser-smoke-report.csv", help="CSV report filename")
     args = parser.parse_args()
     routes = get_routes()
     if args.max_routes > 0 and args.max_routes < len(routes):
         print(f"Bounded browser sample: {args.max_routes} of {len(routes)} published routes; representative language sampling enabled")
-    findings, desktop_count, mobile_count = asyncio.run(run(routes, args.workers, args.max_routes, args.screenshots))
+    findings, desktop_count, mobile_count = asyncio.run(run(routes, args.workers, args.max_routes, args.screenshots, args.browser))
     fields = ["url","viewport","check","status","detail"]
-    with REPORT.open("w", encoding="utf-8", newline="") as stream:
+    report_path = ROOT / args.report
+    with report_path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         writer.writerows(findings)
@@ -295,7 +399,7 @@ def main():
     for row in findings:
         counts[row["check"]] = counts.get(row["check"], 0) + 1
     print(f"Sitemap routes: {len(routes)}; desktop checked: {desktop_count}; representative mobile checked: {mobile_count}")
-    print(f"Browser findings: {len(findings)}; report: {REPORT.name}")
+    print(f"Browser findings: {len(findings)}; report: {report_path.name}")
     for check, count in sorted(counts.items()):
         print(f"  {check}: {count}")
     return 0
