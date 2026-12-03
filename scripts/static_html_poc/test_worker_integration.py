@@ -83,41 +83,78 @@ class ProductionWorkerIntegrationTests(unittest.TestCase):
         self.assertIn("group: awakenology-isolated-staging-deploy", deploy_job)
         self.assertIn("cancel-in-progress: false", deploy_job)
 
-    def test_rollback_targets_a_freshly_verified_healthy_baseline(self):
-        baseline_deploy = self.workflow.index("Deploy known-good baseline to isolated workers.dev staging")
-        capture_baseline = self.workflow.index("Capture known-good isolated staging version")
-        smoke_baseline = self.workflow.index("Smoke test known-good baseline before candidate deployment")
-        isolation_candidate = self.workflow.index("Verify staging isolation before candidate deployment")
-        deploy_candidate = self.workflow.index("Deploy candidate to isolated workers.dev staging only")
-        smoke_candidate = self.workflow.index("Verify integrated staging routes and security boundaries")
+    def test_rollback_preflights_existing_live_baseline_before_candidate_deploy(self):
+        isolation_before_deploy = self.workflow.index("id: isolation_before_deploy")
+        capture_previous = self.workflow.index("id: previous")
+        verify_baseline = self.workflow.index("id: verify_previous_baseline")
+        preflight = self.workflow.index("id: preflight_previous")
+        isolation_candidate = self.workflow.index("id: isolation_before_candidate_deploy")
+        deploy_candidate = self.workflow.index("id: deploy_staging")
+        smoke_candidate = self.workflow.index("id: smoke_current")
 
-        self.assertLess(baseline_deploy, capture_baseline)
-        self.assertLess(capture_baseline, smoke_baseline)
-        self.assertLess(smoke_baseline, isolation_candidate)
+        self.assertNotIn("Deploy known-good baseline to isolated workers.dev staging", self.workflow)
+        self.assertLess(isolation_before_deploy, capture_previous)
+        self.assertLess(capture_previous, verify_baseline)
+        self.assertLess(verify_baseline, preflight)
+        self.assertLess(preflight, isolation_candidate)
         self.assertLess(isolation_candidate, deploy_candidate)
         self.assertLess(deploy_candidate, smoke_candidate)
 
-    def test_staging_rollback_rehearsal_is_fail_safe(self):
+        verify_block = self.workflow[verify_baseline:preflight]
+        self.assertIn("deployments status --json", verify_block)
+        self.assertIn("staging-preflight.json", verify_block)
+        self.assertIn("staging_version.py verify", verify_block)
+        self.assertIn("steps.previous.outputs.version_id", verify_block)
+
+        preflight_block = self.workflow[preflight:isolation_candidate]
+        self.assertIn("run_staging_smoke.py", preflight_block)
+
+        isolation_block = self.workflow[isolation_candidate:deploy_candidate]
+        self.assertIn("steps.preflight_previous.outcome == 'success'", isolation_block)
+
+        deploy_block = self.workflow[deploy_candidate:smoke_candidate]
+        self.assertIn("id: deploy_staging", deploy_block)
+        self.assertIn("steps.preflight_previous.outcome == 'success'", deploy_block)
+        self.assertIn("steps.isolation_before_candidate_deploy.outcome == 'success'", deploy_block)
+
+    def test_staging_rollback_and_restore_are_fail_safe(self):
+        isolation_before_rollback = self.workflow.index("id: isolation_before_rollback")
         rollback = self.workflow.index("id: rollback_previous")
-        verify_previous = self.workflow.index("id: verify_previous")
+        verify_previous = self.workflow.index("id: verify_previous\n")
         smoke_previous = self.workflow.index("Smoke test rolled-back staging version")
+        isolation_before_restore = self.workflow.index("id: isolation_before_restore")
         restore = self.workflow.index("id: restore_current")
         verify_current = self.workflow.index("id: verify_current")
         smoke_restored = self.workflow.index("Smoke test restored current staging version")
 
-        rollback_block = self.workflow[rollback:verify_previous]
-        restore_block = self.workflow[restore:verify_current]
-        self.assertIn("if: always() && steps.previous.outputs.version_id != ''", rollback_block)
-        self.assertIn("if: always() && steps.rollback_previous.outcome == 'success'", self.workflow[verify_previous:smoke_previous])
-        self.assertIn("steps.smoke_current.outcome == 'success'", restore_block)
-        self.assertIn("steps.verify_previous.outcome == 'success'", restore_block)
-        self.assertIn("run_staging_smoke.py", self.workflow)
-        self.assertIn("deployments status --json --config wrangler.production-staging.jsonc", self.workflow)
+        self.assertLess(isolation_before_rollback, rollback)
         self.assertLess(rollback, verify_previous)
         self.assertLess(verify_previous, smoke_previous)
-        self.assertLess(smoke_previous, restore)
+        self.assertLess(smoke_previous, isolation_before_restore)
+        self.assertLess(isolation_before_restore, restore)
         self.assertLess(restore, verify_current)
         self.assertLess(verify_current, smoke_restored)
+
+        isolation_rollback_block = self.workflow[isolation_before_rollback:rollback]
+        self.assertIn("steps.preflight_previous.outcome == 'success'", isolation_rollback_block)
+        self.assertIn("steps.deploy_staging.outcome != 'skipped'", isolation_rollback_block)
+
+        rollback_block = self.workflow[rollback:verify_previous]
+        self.assertIn("steps.preflight_previous.outcome == 'success'", rollback_block)
+        self.assertIn("steps.deploy_staging.outcome != 'skipped'", rollback_block)
+        self.assertIn("steps.isolation_before_rollback.outcome == 'success'", rollback_block)
+
+        self.assertIn("steps.rollback_previous.outcome == 'success'", self.workflow[verify_previous:smoke_previous])
+
+        restore_isolation_block = self.workflow[isolation_before_restore:restore]
+        restore_block = self.workflow[restore:verify_current]
+        self.assertIn("steps.rollback_previous.outcome != 'skipped'", restore_isolation_block)
+        self.assertIn("steps.rollback_previous.outcome != 'skipped'", restore_block)
+        self.assertIn("steps.smoke_current.outcome == 'success'", restore_block)
+        self.assertNotIn("steps.verify_previous.outcome == 'success'", restore_block)
+        self.assertNotIn("steps.smoke_previous.outcome == 'success'", restore_block)
+        self.assertIn("run_staging_smoke.py", self.workflow)
+        self.assertIn("deployments status --json --config wrangler.production-staging.jsonc", self.workflow)
 
     def test_staging_deployment_requires_manual_true_confirmation(self):
         self.assertIn("workflow_dispatch:", self.workflow)

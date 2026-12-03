@@ -64,14 +64,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           AWAKENOLOGY_STAGING_WORKER: awakenology-production-static-staging
         run: python scripts/static_html_poc/check_staging_isolation.py
-      - name: Deploy known-good baseline to isolated workers.dev staging
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: '4.159.0'
-          command: deploy --config wrangler.production-staging.jsonc
-      - name: Capture known-good isolated staging version
+      - name: Capture pre-deploy isolated staging version
         id: previous
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -79,21 +72,30 @@ jobs:
         run: |
           npx --yes wrangler@4.159.0 deployments status --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-before.json"
           python scripts/static_html_poc/staging_version.py capture "$RUNNER_TEMP/staging-before.json" >> "$GITHUB_OUTPUT"
-      - name: Smoke test known-good baseline before candidate deployment
-        id: smoke_baseline
+      - name: Verify captured staging baseline is still active
+        id: verify_previous_baseline
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4.159.0 deployments status --json --config wrangler.production-staging.jsonc > "$RUNNER_TEMP/staging-preflight.json"
+          python scripts/static_html_poc/staging_version.py verify "$RUNNER_TEMP/staging-preflight.json" "${{ steps.previous.outputs.version_id }}"
+      - name: Smoke-test existing staging baseline before replacing it
+        id: preflight_previous
         env:
           AWAKENOLOGY_STATIC_STAGING_URL: https://awakenology-production-static-staging.shifter888.workers.dev
         run: python scripts/static_html_poc/run_staging_smoke.py
       - name: Verify staging isolation before candidate deployment
         id: isolation_before_candidate_deploy
-        if: steps.smoke_baseline.outcome == 'success'
+        if: steps.preflight_previous.outcome == 'success'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           AWAKENOLOGY_STAGING_WORKER: awakenology-production-static-staging
         run: python scripts/static_html_poc/check_staging_isolation.py
       - name: Deploy candidate to isolated workers.dev staging only
-        if: steps.isolation_before_candidate_deploy.outcome == 'success'
+        id: deploy_staging
+        if: steps.preflight_previous.outcome == 'success' && steps.isolation_before_candidate_deploy.outcome == 'success'
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -115,7 +117,7 @@ jobs:
         run: python scripts/static_html_poc/run_staging_smoke.py
       - name: Verify staging isolation before rollback
         id: isolation_before_rollback
-        if: always() && steps.previous.outputs.version_id != ''
+        if: always() && steps.previous.outputs.version_id != '' && steps.preflight_previous.outcome == 'success' && steps.deploy_staging.outcome != 'skipped'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -123,7 +125,7 @@ jobs:
         run: python scripts/static_html_poc/check_staging_isolation.py
       - name: Roll back to the previous isolated staging version
         id: rollback_previous
-        if: always() && steps.previous.outputs.version_id != '' && steps.isolation_before_rollback.outcome == 'success'
+        if: always() && steps.previous.outputs.version_id != '' && steps.preflight_previous.outcome == 'success' && steps.deploy_staging.outcome != 'skipped' && steps.isolation_before_rollback.outcome == 'success'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -152,7 +154,7 @@ jobs:
         run: python scripts/static_html_poc/run_staging_smoke.py
       - name: Verify staging isolation before restoring tested version
         id: isolation_before_restore
-        if: always() && steps.deployed.outputs.version_id != '' && steps.smoke_current.outcome == 'success' && steps.verify_previous.outcome == 'success'
+        if: always() && steps.deployed.outputs.version_id != '' && steps.smoke_current.outcome == 'success' && steps.rollback_previous.outcome != 'skipped'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -160,7 +162,7 @@ jobs:
         run: python scripts/static_html_poc/check_staging_isolation.py
       - name: Restore the newly tested staging version after rollback rehearsal
         id: restore_current
-        if: always() && steps.deployed.outputs.version_id != '' && steps.smoke_current.outcome == 'success' && steps.verify_previous.outcome == 'success' && steps.isolation_before_restore.outcome == 'success'
+        if: always() && steps.deployed.outputs.version_id != '' && steps.smoke_current.outcome == 'success' && steps.rollback_previous.outcome != 'skipped' && steps.isolation_before_restore.outcome == 'success'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
